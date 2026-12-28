@@ -98,7 +98,7 @@ Each of these four tools can try random orders, try every order for a fixed size
 | **You write** | machines that send messages, in P | the same | formulas for each step | steps and relations, in Lean |
 | **For a proof, you write** | the facts that always hold (invariants) | the same | the invariants, and the steps between them | the invariants, and Lean where automation stops |
 | **A failed proof shows** | **the steps that break the rule**, or the fact that is missing | which rule failed | which step failed | a state from which one step breaks it |
-| **To install** | **one file**, 28 MB | .NET and Java; UCLID5 and Z3 for proofs | Java for TLC; TLAPS for proofs | Lean, clang and a build: 5 GB |
+| **To install** | **one file**, ~25 MB | .NET and Java; UCLID5 and Z3 for proofs | Java for TLC; TLAPS for proofs | Lean, clang and a build: 5 GB |
 
 pogo is also faster than the others on most of what we [measured](#benchmarks), though not on all of it: tlx, one of TLA+'s tools, won our
 largest search, and small proofs are quicker in TLAPS.

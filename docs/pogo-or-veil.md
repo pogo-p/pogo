@@ -12,7 +12,7 @@ protocol in Lean, Veil is the closest to pogo.
 | | pogo | Veil |
 |---|---|---|
 | **You write** | machines that handle one message at a time, in P | steps that change relations and functions, in Lean |
-| **To install** | one file, 28 MB, solver included | Lean 3.1 GB, Veil and its libraries built 1.9 GB, clang |
+| **To install** | one file, ~25 MB, solver included | Lean 3.1 GB, Veil and its libraries built 1.9 GB, clang |
 | **Windows** | yes | in WSL2 |
 | **Try random orders** | `pogo check` | `#simulate` |
 | **Try every order, for one size** | `pogo check -x` | `#model_check`, which compiles a checker for your model |

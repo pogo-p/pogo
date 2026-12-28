@@ -4,4 +4,3 @@ pogo-out/
 /internal/smt/bin/cvc5-*
 /internal/p/testdata/bench/new.txt
 /examples/*/p/
-/docs/releasing.md

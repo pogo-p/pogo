@@ -1,6 +1,5 @@
 # Left out of the published tree (scripts/publish.sh uses git archive).
 scripts/publish.sh export-ignore
 scripts/changelog.sh export-ignore
-UNRELEASED.md export-ignore
 # The same bytes on every OS: a Windows checkout would otherwise turn LF into CRLF.
 * -text

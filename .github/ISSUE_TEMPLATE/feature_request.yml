@@ -1,0 +1,23 @@
+name: Feature request
+description: Something pogo should do, or do better
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem and how you'd like pogo to behave. pogo doesn't take pull requests or patches.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should pogo do?
+      description: An example command, setting or P program helps
+    validations:
+      required: true

@@ -1,0 +1,33 @@
+# A few minutes of tests on each OS: no proofs, nor pogo gen's own, which take long. Those and the functional tests run before a
+# release, on the maintainer's machine: RELEASE.md. release.yml runs this too, and has each binary do a proof.
+name: test
+
+on: # by hand, or from release.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'test' }} # called from release.yml it's never cancelled
+
+jobs:
+  test:
+    if: github.repository == 'pogo-p/pogo'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: ${{ github.workflow == 'test' }}
+      - run: go generate ./internal/smt # the pinned cvc5
+      - run: go test -short -skip Verify -timeout 20m $(go list ./... | grep -v /lifecycle/gen)
+        shell: bash

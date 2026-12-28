@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/pogo-p/pogo/security/advisories/new
+    about: Report it privately, not in a public issue
+  - name: Differences from P
+    url: https://github.com/pogo-p/pogo/blob/main/docs/differences/README.md
+    about: Where pogo departs from P on purpose, and why
+  - name: Questions about the P language
+    url: https://p-org.github.io/P/
+    about: P's own manual and tutorials

@@ -1,0 +1,72 @@
+# pogo check
+
+`pogo check` runs your P tests under many random schedules and reports any bug it hits.
+
+```sh
+pogo check                        # every test under the current directory, 1,000 schedules each
+pogo check path/to/p              # one file or directory
+pogo check --list                 # list the tests, don't run them
+pogo check --tests 'tcRaft.*'     # only the tests whose name matches
+pogo check --exhaustive           # try every schedule instead of random ones
+pogo check --coverage             # also list the states and handlers never reached
+pogo check --set check.schedules=100000   # more schedules, for this run
+```
+
+It exits 1 on a bug. Set the number of schedules and the rest for good in [`.pogo.yml`](config.md).
+
+## When it finds a bug
+
+The shop in the [quick start](quick-start.md) loses one receipt in 5,000. 1,000 schedules miss that bug,
+10,000 find it:
+
+```text
+$ pogo check --set check.schedules=10000 shop.p
+BUG  oneOrder: shop.p:8:7: assertion failed: customer charged twice
+     seed 2942 after 3024 schedules (1ms); trace: pogo-out/trace-oneOrder.txt
+```
+
+The trace file lists every step that led there. To run the same schedule again, pass its seed and test, with the same
+settings:
+
+```sh
+pogo check --seed 2942 --tests oneOrder
+```
+
+## When it finds none
+
+A random run that passes only says those schedules were fine: a rare bug can still be there. Run more schedules, or try
+them all with `--exhaustive` (`-x`), which works when the test is small enough:
+
+```text
+$ pogo check -x shop.p
+ok   oneOrder: no bug in 7 states, 5000 schedules (8ms); proven: every schedule explored to its end
+```
+
+- **`proven`**: no schedule of this test has a bug.
+- **`proven within limits`**: the same, but the model itself says it leaves some cases out.
+- **`tested, not proven`**: the search stopped early or cut some schedules short, so a bug may remain.
+
+`proven` covers this one test, with its number of machines. To prove a rule for any number, use
+[`pogo verify`](verify.md).
+
+`entered 1 of 2 states of the machines; no schedule enters M.T` means that this test never gets a machine there. After `proven` it
+can't. Otherwise the run may just not have come to it. `--coverage` lists them all.
+
+## Lint
+
+`pogo lint` finds mistakes without running anything: an event the receiver never handles, a state nothing leads to, a
+handler for an event nobody sends.
+
+```text
+$ pogo lint ping.p
+pogo: ping.p:2:37: warning: no state of M handles, defers or ignores eGo: P fails the run when it arrives;
+add `on eGo do ...` (or `ignore eGo;`) to the states of M it may reach
+    2 | machine P { start state S { entry { send new M(), eGo; } } }
+      |                                     ^
+```
+
+It exits 1 on a warning. `check` and `verify` print the same warnings.
+
+## More
+
+[Tuning](tuning.md): what to change when a test is slow, or `-x` doesn't finish. [How check works](how-check-works.md). [Every detail](internals/check.md): what the exhaustive search skips, liveness, and `pure` functions in a run.

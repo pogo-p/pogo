@@ -1,0 +1,48 @@
+version: "2"
+
+linters:
+  enable:
+    - durationcheck
+    - errorlint
+    - exhaustive
+    - gocritic
+    - goconst
+    - gosec
+    - misspell
+    - nilerr
+    - predeclared
+    - revive
+    - unconvert
+    - unparam
+
+  settings:
+    errcheck:
+      # a CLI's writes to stdout/stderr have nowhere to report failure
+      exclude-functions: [fmt.Fprint, fmt.Fprintf, fmt.Fprintln]
+    exhaustive:
+      default-signifies-exhaustive: true
+    goconst:
+      min-occurrences: 5 # P keywords and type names recur across the lexer, parser and interpreter
+
+  exclusions:
+    paths:
+      - testdata
+    rules:
+      - path: _test\.go
+        linters: [goconst]
+      # internal packages aren't importable, so doc comments on every exported name there are noise
+      - path: ^internal/
+        linters: [revive]
+        text: "^exported: "
+      # short versions of the library: its names, what its callers pass, errors nobody has wrapped, and what only the
+      # generator calls
+      - path: ^internal/lifecycle/gen/lib/
+        linters: [errcheck, errorlint, gosec, predeclared, revive, unused]
+      # Go's own functions and packages by name
+      - path: ^internal/lifecycle/gen/
+        linters: [goconst]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

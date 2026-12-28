@@ -1,0 +1,225 @@
+# Run by hand on a v* tag (gh workflow run release.yml --ref v1.2.3): tests, binaries per platform with cvc5 bundled and the
+# image are tried out first; once a maintainer approves, all are signed keylessly (Sigstore) and published, the release page last.
+# On a branch it's a rehearsal: it stops before the approval and publishes nothing.
+name: release
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0-rehearsal' }}
+
+jobs:
+  test:
+    if: github.repository == 'pogo-p/pogo'
+    uses: ./.github/workflows/test.yml
+
+  binaries:
+    if: github.repository == 'pogo-p/pogo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        os: [linux, darwin, windows]
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # nothing a release ships comes from a cache
+      - name: build
+        env:
+          T_OS: ${{ matrix.os }}
+          T_ARCH: ${{ matrix.arch }}
+        run: |
+          v=${TAG#v}
+          name=pogo_${v}_${T_OS}_${T_ARCH}
+          exe=pogo; [ "$T_OS" = windows ] && exe=pogo.exe
+          # fetch runs on the host and fetches the target's cvc5 (go generate would build it for the target)
+          go build -o "$RUNNER_TEMP/fetch" internal/smt/fetch.go
+          rm -f internal/smt/bin/cvc5-*
+          (cd internal/smt && GOOS=$T_OS GOARCH=$T_ARCH "$RUNNER_TEMP/fetch")
+          mkdir -p "dist/$name"
+          CGO_ENABLED=0 GOOS=$T_OS GOARCH=$T_ARCH \
+            go build -trimpath -ldflags "-s -w -X main.version=$v" -o "dist/$name/$exe" ./cmd/pogo
+          cp LICENSE README.md "dist/$name/"
+          cat cmd/pogo/licenses.txt internal/smt/bin/cvc5-licenses.txt >"dist/$name/THIRD_PARTY_LICENSES.txt"
+          cd dist
+          if [ "$T_OS" = windows ]; then zip -qr "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pogo-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/pogo_*_${{ matrix.os }}_${{ matrix.arch }}.*
+          if-no-files-found: error
+
+  # Each binary runs natively: version, its bundled cvc5, a check and a proof. darwin/amd64 runs under Rosetta.
+  smoke:
+    needs: binaries
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: linux, arch: amd64, runner: ubuntu-latest}
+          - {os: linux, arch: arm64, runner: ubuntu-24.04-arm}
+          - {os: darwin, arch: arm64, runner: macos-latest}
+          - {os: darwin, arch: amd64, runner: macos-latest}
+          - {os: windows, arch: amd64, runner: windows-latest}
+          - {os: windows, arch: arm64, runner: windows-11-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pogo-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist
+      - if: matrix.os == 'windows'
+        shell: pwsh
+        run: Get-ChildItem dist/*.zip | Expand-Archive -DestinationPath dist
+      - if: matrix.os != 'windows'
+        run: tar -xzf dist/*.tar.gz -C dist
+      - name: smoke
+        run: |
+          set -x
+          exe=$(echo dist/pogo_*/pogo*) # pogo, or pogo.exe
+          t=testdata/pogo/tutorial
+          v=$("$exe" version) # not piped: grep -q may exit before pogo has written it all, which pipefail reports
+          grep -qx "pogo ${TAG#v}" <<<"$v"
+          grep -q '(bundled' <<<"$v"
+          "$exe" check --set check.schedules=50 --tests 'tcParameterized.*' $t/1_ClientServer
+          "$exe" verify $t/2_TwoPhaseCommitVerification/Single
+
+  # The image builds for both platforms and runs on this one; nothing is pushed.
+  image-smoke:
+    if: github.repository == 'pogo-p/pogo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: build and smoke
+        run: |
+          set -x
+          build() { docker buildx build -f Containerfile --build-arg VERSION="${TAG#v}" "$@" .; }
+          build --platform linux/arm64
+          build --platform linux/amd64 --load -t pogo:smoke
+          pogo() { docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/testdata/pogo/tutorial:/work" pogo:smoke "$@"; }
+          v=$(pogo version)
+          grep -qx "pogo ${TAG#v}" <<<"$v"
+          pogo verify 2_TwoPhaseCommitVerification/Single
+
+  # Waits for a maintainer's approval: the release environment lists them as required reviewers. A red test doesn't stop it, as
+  # GitHub's machines are slow: the maintainer decides. What ships has to work, though. A rehearsal ends here: this job is
+  # skipped, and so is everything that needs it.
+  approve:
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.smoke.result == 'success' && needs.image-smoke.result == 'success' }}
+    needs: [test, smoke, image-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - run: echo "releasing $TAG"
+
+  # A draft, seen only by maintainers until publish. The conditions from here on are needed: without one, a job is skipped when
+  # any job before it failed, test too.
+  release:
+    if: ${{ !cancelled() && needs.approve.result == 'success' }}
+    needs: approve
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/pogo_*
+      - name: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${TAG#v}
+          (cd dist && sha256sum pogo_* >checksums.txt)
+          # this version's CHANGELOG section is the release notes
+          awk -v h="## $v" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md >notes.md
+          test -s notes.md
+          pre=; case $v in *-*) pre=--prerelease ;; esac
+          gh release create "$TAG" dist/* --draft --verify-tag --title "pogo $v" --notes-file notes.md $pre
+
+  image:
+    if: ${{ !cancelled() && needs.approve.result == 'success' }}
+    needs: approve
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Containerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: sign
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY}@${DIGEST}"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  # The release goes public only once the binaries and the image are both up and signed.
+  publish:
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.image.result == 'success' }}
+    needs: [release, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$TAG" --draft=false

@@ -1,0 +1,71 @@
+# Everything a contributor needs: `mise install`, then `mise run test-quick` and `mise run lint` (see CONTRIBUTING.md).
+[tools]
+go = "1.27.5"
+golangci-lint = "2.16.0"
+jq = "1.8.2"
+shellcheck = "0.12.0"
+"go:golang.org/x/perf/cmd/benchstat" = "0.0.0-20261209194708-331cfee220ce"
+
+[tasks.build]
+description = "fetch the pinned cvc5 for the target platform (go generate) and build pogo with it bundled"
+run = "go generate ./internal/smt && go build ./cmd/pogo"
+
+[tasks.test-quick]
+description = "the tests without the long proofs, about 3 minutes: run it while you work"
+run = "go test -skip Verify ./..."
+
+[tasks.test]
+description = "every test, with the race detector: over half an hour"
+# go's default 10m per package is too short for internal/p with the race detector
+run = "go test -race -timeout 60m ./..."
+
+[tasks.test-gen-random]
+description = "write 300 new random Go programs, run them, and compare with what pogo gen's models prove"
+run = "go test ./internal/lifecycle/gen -run 'TestRealRuns$' -v -real.first=$(date +%s) -real.count=300"
+
+[tasks.test-functional]
+description = "pogo-testcases with this checkout's pogo, about 4 minutes; less with a path (gen/small/loops), -topic loops or -every 20"
+# a checkout of pogo-testcases beside this one, or POGO_TESTCASES; -update writes the list again
+depends = ["build"]
+run = '''go run -C "${POGO_TESTCASES:-../pogo-testcases}" . run -pogo "$PWD/pogo" \
+  -known "$PWD/testdata/known-failures.tsv"'''
+
+[tasks.lint]
+description = "golangci-lint (.golangci.yml) and shellcheck, on the benchmarks' scripts too where pogo-testcases is there"
+run = ["golangci-lint run ./...", "shellcheck install.sh scripts/*.sh", '''t=${POGO_TESTCASES:-../pogo-testcases}; [ ! -d "$t/bench" ] || shellcheck "$t"/bench/*.sh "$t"/bench/*/*.sh''']
+
+[tasks.dev-licenses]
+description = "write cmd/pogo/licenses.txt again after a dependency changes; the tests fail when it's out of date"
+run = "go test ./cmd/pogo -run '^TestLicences$' -licenses.write"
+
+[tasks.bench]
+description = "check's benchmarks against internal/p/testdata/bench/baseline.txt (benchstat); refresh it by copying new.txt, beside it, over it"
+run = "GOMAXPROCS=8 go test -run '^$' -bench . -count 6 ./internal/p | tee internal/p/testdata/bench/new.txt && benchstat internal/p/testdata/bench/baseline.txt internal/p/testdata/bench/new.txt"
+
+[tasks.compare-verify]
+description = "verify's verdicts, time and memory against origin/main, or -r REV; name programs to compare others (Linux)"
+run = "scripts/compare-verify.sh"
+
+# the benchmarks against other tools are pogo-testcases' bench/, beside this checkout or in POGO_TESTCASES
+[tasks.bench-p]
+description = "P against pogo on P's tutorials, for docs/benchmarks.md: podman or docker, about 40 minutes (Linux)"
+run = 'POGO=$PWD "${POGO_TESTCASES:-../pogo-testcases}/bench/p/run.sh"'
+
+[tasks.bench-tla]
+description = "pogo verify against TLAPS, TLC and tlx on pogo-testcases' TLA+ specs, hours; name folders for less, -e engines (Linux)"
+tools = { java = "temurin-25", "github:tlaplus/tlapm" = "1.6.0-pre", "github:tlaplus-x/tlx" = "0.3.3", "http:tla2tools" = { version = "1.8.0", url = "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar" }, "http:tla-community-modules" = { version = "202612160103", url = "https://github.com/tlaplus/CommunityModules/releases/download/202612160103/CommunityModules-deps-202612160103.jar", checksum = "sha256:60d010f11a2711cd9848d52add7cee0493e235e6b67f00b078c594626cf48eb8" } }
+run = 'POGO=$PWD "${POGO_TESTCASES:-../pogo-testcases}/bench/tla/run.sh"'
+
+[tasks.bench-tla-poll]
+description = "pogo check -x, TLC and tlx on one small protocol, for docs/benchmarks-tla.md: about 20 minutes, 12 GB; 3 for seconds"
+tools = { java = "temurin-25", "github:tlaplus-x/tlx" = "0.3.3", "http:tla2tools" = { version = "1.8.0", url = "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar" } }
+run = 'POGO=$PWD "${POGO_TESTCASES:-../pogo-testcases}/bench/search/poll.sh"'
+
+[tasks.bench-tla-same]
+description = "pogo check -x, TLC and tlx on the same five protocols, for docs/benchmarks-tla.md: about 30 minutes, 12 GB; small for seconds"
+tools = { java = "temurin-25", "github:tlaplus-x/tlx" = "0.3.3", "http:tla2tools" = { version = "1.8.0", url = "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar" } }
+run = 'POGO=$PWD "${POGO_TESTCASES:-../pogo-testcases}/bench/search/same.sh"'
+
+[tasks.bench-veil]
+description = "Veil against pogo, five proofs and three searches, for docs/pogo-or-veil.md: a built checkout of Veil at ../veil or VEIL, about 13 minutes; small for one (Linux)"
+run = 'POGO=$PWD "${POGO_TESTCASES:-../pogo-testcases}/bench/veil/run.sh"'

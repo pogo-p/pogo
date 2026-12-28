@@ -1,0 +1,60 @@
+name: Bug report
+description: A wrong verdict, a crash, a hang, or a P program pogo doesn't accept
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A small P program that shows the problem is the most useful thing you can send. pogo doesn't take pull requests or patches.
+
+        If P gives a different result, check the [known differences](https://github.com/pogo-p/pogo/blob/main/docs/differences/README.md) first.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of bug?
+      options:
+        - "Wrong verdict: pogo passes or proves a program that has a bug"
+        - "Wrong verdict: pogo reports a bug that can't happen"
+        - "pogo rejects a program that P accepts"
+        - "Crash, hang or too much memory"
+        - "Installing or running pogo"
+        - "Something else"
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Version
+      description: The output of `pogo version`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: "e.g. Linux amd64, macOS arm64, Windows amd64, the container image"
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: P program
+      description: The smallest `.p` program that shows it, and `.pogo.yml` if you have one. Leave out anything private.
+      render: text
+  - type: textarea
+    id: output
+    attributes:
+      label: Command and output
+      description: The command you ran and all it printed, with the seed if it reported a bug
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: If you ran P on it too, add P's result and version
+    validations:
+      required: true

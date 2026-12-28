@@ -1,0 +1,120 @@
+goos: linux
+goarch: amd64
+pkg: github.com/pogo-p/pogo/internal/p
+cpu: AMD Ryzen 9 9950X3D 16-Core Processor          
+BenchmarkRegressions/Combined-8         	   19347	     61180 ns/op	   3269068 schedules/s	  125281 B/op	    1327 allocs/op
+BenchmarkRegressions/Combined-8         	   19719	     60936 ns/op	   3282130 schedules/s	  125280 B/op	    1327 allocs/op
+BenchmarkRegressions/Combined-8         	   19724	     60579 ns/op	   3301495 schedules/s	  125280 B/op	    1327 allocs/op
+BenchmarkRegressions/Combined-8         	   19635	     60889 ns/op	   3284641 schedules/s	  125280 B/op	    1327 allocs/op
+BenchmarkRegressions/Combined-8         	   19958	     60582 ns/op	   3301338 schedules/s	  125280 B/op	    1327 allocs/op
+BenchmarkRegressions/Combined-8         	   19712	     60655 ns/op	   3297329 schedules/s	  125280 B/op	    1327 allocs/op
+BenchmarkRegressions/Feature1SMLevelDecls-8         	      12	  91156951 ns/op	    185482 schedules/s	15932118 B/op	  310948 allocs/op
+BenchmarkRegressions/Feature1SMLevelDecls-8         	      13	  90737783 ns/op	    186339 schedules/s	15889742 B/op	  310367 allocs/op
+BenchmarkRegressions/Feature1SMLevelDecls-8         	      13	  89897669 ns/op	    188081 schedules/s	15889465 B/op	  310365 allocs/op
+BenchmarkRegressions/Feature1SMLevelDecls-8         	      13	  90615492 ns/op	    186591 schedules/s	15889982 B/op	  310367 allocs/op
+BenchmarkRegressions/Feature1SMLevelDecls-8         	      13	  89629433 ns/op	    188643 schedules/s	15890072 B/op	  310369 allocs/op
+BenchmarkRegressions/Feature1SMLevelDecls-8         	      13	  90182793 ns/op	    187486 schedules/s	15889643 B/op	  310367 allocs/op
+BenchmarkRegressions/Feature2Stmts-8                	     322	   3729142 ns/op	    812519 schedules/s	 3321781 B/op	   48770 allocs/op
+BenchmarkRegressions/Feature2Stmts-8                	     316	   3748752 ns/op	    808269 schedules/s	 3317889 B/op	   48719 allocs/op
+BenchmarkRegressions/Feature2Stmts-8                	     318	   3782126 ns/op	    801137 schedules/s	 3317912 B/op	   48719 allocs/op
+BenchmarkRegressions/Feature2Stmts-8                	     316	   3750015 ns/op	    807997 schedules/s	 3317924 B/op	   48720 allocs/op
+BenchmarkRegressions/Feature2Stmts-8                	     318	   3761680 ns/op	    805491 schedules/s	 3317878 B/op	   48719 allocs/op
+BenchmarkRegressions/Feature2Stmts-8                	     320	   3768918 ns/op	    803944 schedules/s	 3317900 B/op	   48719 allocs/op
+BenchmarkRegressions/Feature3Exprs-8                	     194	   6108403 ns/op	    332002 schedules/s	11370236 B/op	   90023 allocs/op
+BenchmarkRegressions/Feature3Exprs-8                	     196	   6074482 ns/op	    333856 schedules/s	11367524 B/op	   89979 allocs/op
+BenchmarkRegressions/Feature3Exprs-8                	     196	   6100329 ns/op	    332441 schedules/s	11367549 B/op	   89979 allocs/op
+BenchmarkRegressions/Feature3Exprs-8                	     198	   6066918 ns/op	    334272 schedules/s	11367454 B/op	   89978 allocs/op
+BenchmarkRegressions/Feature3Exprs-8                	     198	   6071095 ns/op	    334042 schedules/s	11367529 B/op	   89979 allocs/op
+BenchmarkRegressions/Feature3Exprs-8                	     194	   6119921 ns/op	    331377 schedules/s	11367561 B/op	   89979 allocs/op
+BenchmarkRegressions/Feature4DataTypes-8            	     280	   4249521 ns/op	    619364 schedules/s	 5066111 B/op	   77997 allocs/op
+BenchmarkRegressions/Feature4DataTypes-8            	     284	   4222803 ns/op	    623283 schedules/s	 5054327 B/op	   77815 allocs/op
+BenchmarkRegressions/Feature4DataTypes-8            	     280	   4253462 ns/op	    618790 schedules/s	 5054334 B/op	   77815 allocs/op
+BenchmarkRegressions/Feature4DataTypes-8            	     272	   4311922 ns/op	    610401 schedules/s	 5054339 B/op	   77815 allocs/op
+BenchmarkRegressions/Feature4DataTypes-8            	     280	   4238576 ns/op	    620963 schedules/s	 5054344 B/op	   77815 allocs/op
+BenchmarkRegressions/Feature4DataTypes-8            	     279	   4265808 ns/op	    616999 schedules/s	 5054421 B/op	   77815 allocs/op
+BenchmarkRegressions/Feature5ModuleSystem-8         	    4191	    277056 ns/op	    736312 schedules/s	  226436 B/op	    3979 allocs/op
+BenchmarkRegressions/Feature5ModuleSystem-8         	    4332	    276698 ns/op	    737266 schedules/s	  226352 B/op	    3978 allocs/op
+BenchmarkRegressions/Feature5ModuleSystem-8         	    4314	    274030 ns/op	    744445 schedules/s	  226353 B/op	    3978 allocs/op
+BenchmarkRegressions/Feature5ModuleSystem-8         	    4413	    277228 ns/op	    735856 schedules/s	  226350 B/op	    3978 allocs/op
+BenchmarkRegressions/Feature5ModuleSystem-8         	    4371	    276094 ns/op	    738878 schedules/s	  226348 B/op	    3978 allocs/op
+BenchmarkRegressions/Feature5ModuleSystem-8         	    4351	    275908 ns/op	    739377 schedules/s	  226352 B/op	    3978 allocs/op
+BenchmarkRegressions/Integration-8                  	       4	 288009453 ns/op	     11281 schedules/s	20176654 B/op	  288526 allocs/op
+BenchmarkRegressions/Integration-8                  	       4	 287455590 ns/op	     11303 schedules/s	19513436 B/op	  279736 allocs/op
+BenchmarkRegressions/Integration-8                  	       4	 286633079 ns/op	     11335 schedules/s	19514060 B/op	  279739 allocs/op
+BenchmarkRegressions/Integration-8                  	       4	 286820684 ns/op	     11328 schedules/s	19513936 B/op	  279739 allocs/op
+BenchmarkRegressions/Integration-8                  	       4	 286865894 ns/op	     11326 schedules/s	19514180 B/op	  279741 allocs/op
+BenchmarkRegressions/Integration-8                  	       4	 288609844 ns/op	     11257 schedules/s	19514292 B/op	  279742 allocs/op
+BenchmarkRegressions/Liveness-8                     	       3	 398382906 ns/op	      1574 schedules/s	66206104 B/op	 1834493 allocs/op
+BenchmarkRegressions/Liveness-8                     	       3	 394338688 ns/op	      1590 schedules/s	66105205 B/op	 1833212 allocs/op
+BenchmarkRegressions/Liveness-8                     	       3	 396419737 ns/op	      1582 schedules/s	66101906 B/op	 1833190 allocs/op
+BenchmarkRegressions/Liveness-8                     	       3	 393477167 ns/op	      1593 schedules/s	66103005 B/op	 1833197 allocs/op
+BenchmarkRegressions/Liveness-8                     	       3	 394588155 ns/op	      1589 schedules/s	66104378 B/op	 1833209 allocs/op
+BenchmarkRegressions/Liveness-8                     	       3	 392622246 ns/op	      1597 schedules/s	66102624 B/op	 1833187 allocs/op
+BenchmarkTutorials/1_ClientServer-8                 	     297	   3967686 ns/op	     12854 schedules/s	 1753748 B/op	   24193 allocs/op
+BenchmarkTutorials/1_ClientServer-8                 	     301	   3958751 ns/op	     12883 schedules/s	 1753146 B/op	   24184 allocs/op
+BenchmarkTutorials/1_ClientServer-8                 	     301	   4040266 ns/op	     12623 schedules/s	 1753167 B/op	   24184 allocs/op
+BenchmarkTutorials/1_ClientServer-8                 	     295	   4005197 ns/op	     12733 schedules/s	 1753165 B/op	   24184 allocs/op
+BenchmarkTutorials/1_ClientServer-8                 	     306	   3895103 ns/op	     13093 schedules/s	 1753149 B/op	   24184 allocs/op
+BenchmarkTutorials/1_ClientServer-8                 	     307	   3872695 ns/op	     13169 schedules/s	 1753152 B/op	   24184 allocs/op
+BenchmarkTutorials/2_TwoPhaseCommit-8               	     248	   4841499 ns/op	     19209 schedules/s	 1490891 B/op	   27722 allocs/op
+BenchmarkTutorials/2_TwoPhaseCommit-8               	     247	   4817776 ns/op	     19304 schedules/s	 1489848 B/op	   27706 allocs/op
+BenchmarkTutorials/2_TwoPhaseCommit-8               	     246	   4852485 ns/op	     19165 schedules/s	 1489855 B/op	   27706 allocs/op
+BenchmarkTutorials/2_TwoPhaseCommit-8               	     246	   4854914 ns/op	     19156 schedules/s	 1489840 B/op	   27706 allocs/op
+BenchmarkTutorials/2_TwoPhaseCommit-8               	     247	   4846735 ns/op	     19188 schedules/s	 1489850 B/op	   27706 allocs/op
+BenchmarkTutorials/2_TwoPhaseCommit-8               	     244	   4842120 ns/op	     19206 schedules/s	 1489853 B/op	   27706 allocs/op
+BenchmarkTutorials/3_EspressoMachine-8              	     794	   1513342 ns/op	    156607 schedules/s	  532339 B/op	    8778 allocs/op
+BenchmarkTutorials/3_EspressoMachine-8              	     792	   1501361 ns/op	    157857 schedules/s	  532046 B/op	    8774 allocs/op
+BenchmarkTutorials/3_EspressoMachine-8              	     805	   1491757 ns/op	    158873 schedules/s	  532037 B/op	    8774 allocs/op
+BenchmarkTutorials/3_EspressoMachine-8              	     814	   1474535 ns/op	    160729 schedules/s	  532039 B/op	    8774 allocs/op
+BenchmarkTutorials/3_EspressoMachine-8              	     801	   1490403 ns/op	    159017 schedules/s	  532023 B/op	    8774 allocs/op
+BenchmarkTutorials/3_EspressoMachine-8              	     806	   1488324 ns/op	    159240 schedules/s	  532028 B/op	    8774 allocs/op
+BenchmarkTutorials/4_FailureDetector-8              	      20	  54088654 ns/op	      1664 schedules/s	14851199 B/op	  150514 allocs/op
+BenchmarkTutorials/4_FailureDetector-8              	      21	  53912796 ns/op	      1669 schedules/s	14842449 B/op	  150383 allocs/op
+BenchmarkTutorials/4_FailureDetector-8              	      21	  53897864 ns/op	      1670 schedules/s	14842508 B/op	  150383 allocs/op
+BenchmarkTutorials/4_FailureDetector-8              	      21	  53819702 ns/op	      1672 schedules/s	14842448 B/op	  150383 allocs/op
+BenchmarkTutorials/4_FailureDetector-8              	      21	  54228484 ns/op	      1660 schedules/s	14842442 B/op	  150383 allocs/op
+BenchmarkTutorials/4_FailureDetector-8              	      21	  54102829 ns/op	      1663 schedules/s	14842452 B/op	  150383 allocs/op
+BenchmarkTutorials/5_Paxos-8                        	    2197	    545832 ns/op	    109924 schedules/s	  404241 B/op	    5905 allocs/op
+BenchmarkTutorials/5_Paxos-8                        	    2115	    548503 ns/op	    109389 schedules/s	  404162 B/op	    5904 allocs/op
+BenchmarkTutorials/5_Paxos-8                        	    2125	    542448 ns/op	    110610 schedules/s	  404162 B/op	    5904 allocs/op
+BenchmarkTutorials/5_Paxos-8                        	    2246	    543910 ns/op	    110312 schedules/s	  404162 B/op	    5904 allocs/op
+BenchmarkTutorials/5_Paxos-8                        	    2191	    547541 ns/op	    109581 schedules/s	  404163 B/op	    5904 allocs/op
+BenchmarkTutorials/5_Paxos-8                        	    2150	    542966 ns/op	    110504 schedules/s	  404162 B/op	    5904 allocs/op
+BenchmarkTutorials/6_Raft-8                         	      18	  63790439 ns/op	      1254 schedules/s	32122937 B/op	  527666 allocs/op
+BenchmarkTutorials/6_Raft-8                         	      18	  64039574 ns/op	      1249 schedules/s	32055789 B/op	  526641 allocs/op
+BenchmarkTutorials/6_Raft-8                         	      19	  64334710 ns/op	      1243 schedules/s	32055792 B/op	  526641 allocs/op
+BenchmarkTutorials/6_Raft-8                         	      18	  64091057 ns/op	      1248 schedules/s	32055772 B/op	  526641 allocs/op
+BenchmarkTutorials/6_Raft-8                         	      18	  63701643 ns/op	      1256 schedules/s	32055795 B/op	  526641 allocs/op
+BenchmarkTutorials/6_Raft-8                         	      19	  64542988 ns/op	      1239 schedules/s	32055774 B/op	  526641 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_19_03_15-8         	    3465	    301955 ns/op	     99352 schedules/s	  198287 B/op	    3049 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_19_03_15-8         	    3870	    295800 ns/op	    101420 schedules/s	  198249 B/op	    3049 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_19_03_15-8         	    4064	    294991 ns/op	    101698 schedules/s	  198249 B/op	    3049 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_19_03_15-8         	    4188	    295555 ns/op	    101504 schedules/s	  198249 B/op	    3049 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_19_03_15-8         	    4047	    297693 ns/op	    100775 schedules/s	  198249 B/op	    3049 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_19_03_15-8         	    4158	    296545 ns/op	    101165 schedules/s	  198249 B/op	    3049 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_20_05_17-8         	    6758	    172517 ns/op	    115931 schedules/s	  103991 B/op	    1771 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_20_05_17-8         	    7370	    172394 ns/op	    116013 schedules/s	  103968 B/op	    1771 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_20_05_17-8         	    6644	    172316 ns/op	    116066 schedules/s	  103968 B/op	    1771 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_20_05_17-8         	    6735	    171255 ns/op	    116785 schedules/s	  103968 B/op	    1771 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_20_05_17-8         	    7146	    172150 ns/op	    116177 schedules/s	  103968 B/op	    1771 allocs/op
+BenchmarkTutorials/BasicPaxos_BasicPaxos_2026_02_23_20_05_17-8         	    6864	    172324 ns/op	    116061 schedules/s	  103968 B/op	    1771 allocs/op
+BenchmarkTutorials/Common-8                                            	    3327	    355900 ns/op	     56196 schedules/s	  156969 B/op	    2363 allocs/op
+BenchmarkTutorials/Common-8                                            	    3400	    359877 ns/op	     55575 schedules/s	  156896 B/op	    2363 allocs/op
+BenchmarkTutorials/Common-8                                            	    3417	    360027 ns/op	     55551 schedules/s	  156896 B/op	    2363 allocs/op
+BenchmarkTutorials/Common-8                                            	    3360	    356504 ns/op	     56100 schedules/s	  156896 B/op	    2363 allocs/op
+BenchmarkTutorials/Common-8                                            	    3472	    357847 ns/op	     55890 schedules/s	  156896 B/op	    2363 allocs/op
+BenchmarkTutorials/Common-8                                            	    3376	    355621 ns/op	     56240 schedules/s	  156896 B/op	    2363 allocs/op
+BenchmarkParallel-8                                                    	       5	 214324185 ns/op	      2986 schedules/s	242213502 B/op	 4014666 allocs/op
+BenchmarkParallel-8                                                    	       5	 219180460 ns/op	      2920 schedules/s	242197344 B/op	 4014682 allocs/op
+BenchmarkParallel-8                                                    	       5	 216007415 ns/op	      2963 schedules/s	242208521 B/op	 4014673 allocs/op
+BenchmarkParallel-8                                                    	       5	 219500227 ns/op	      2916 schedules/s	242220560 B/op	 4014709 allocs/op
+BenchmarkParallel-8                                                    	       5	 217630153 ns/op	      2941 schedules/s	242223283 B/op	 4014703 allocs/op
+BenchmarkParallel-8                                                    	       5	 216855673 ns/op	      2951 schedules/s	242212654 B/op	 4014678 allocs/op
+BenchmarkLoad-8                                                        	      46	  24583193 ns/op	34851944 B/op	  500626 allocs/op
+BenchmarkLoad-8                                                        	      51	  24291844 ns/op	34858099 B/op	  500630 allocs/op
+BenchmarkLoad-8                                                        	      49	  24147779 ns/op	34866013 B/op	  500633 allocs/op
+BenchmarkLoad-8                                                        	      48	  24588817 ns/op	34859851 B/op	  500632 allocs/op
+BenchmarkLoad-8                                                        	      48	  24220368 ns/op	34859605 B/op	  500631 allocs/op
+BenchmarkLoad-8                                                        	      50	  24025133 ns/op	34860715 B/op	  500633 allocs/op
+PASS
+ok  	github.com/pogo-p/pogo/internal/p	134.429s

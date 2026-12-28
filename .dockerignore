@@ -1,0 +1,7 @@
+.git
+.bench
+.claude
+pogo
+**/pogo-out
+internal/smt/bin/cvc5-*
+internal/p/testdata/bench/new.txt

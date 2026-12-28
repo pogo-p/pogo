@@ -1,0 +1,174 @@
+# Cases pogo doesn't get right yet: the case, what pogo says, why (or -). `testcases run -known <this file> -update` writes it again.
+gen/services/nats-chan	possible	-
+gen/services/nats-closed-ok	possible	-
+gen/services/nats-pull	possible	-
+gen/services/nats-worker	possible	-
+gen/services/signal-dropped	possible	-
+gen/small/channels/bad_a_big_one_sent_to_for_good	possible	-
+gen/small/channels/bad_big_buffer_full	possible	-
+gen/small/channels/bad_big_in_struct	possible	-
+gen/small/channels/bad_collect_one_more	possible	-
+gen/small/channels/bad_first_channel_kept	possible	-
+gen/small/channels/bad_kept_in_map	possible	-
+gen/small/channels/bad_len	possible	-
+gen/small/channels/bad_two_callers_fill	possible	-
+gen/small/channels/ok_a_big_one_that_never_fills	possible	-
+gen/small/channels/ok_buffer_as_long_as_the_list	limited	-
+gen/small/channels/ok_cap	possible	-
+gen/small/channels/ok_first_channel_kept	possible	-
+gen/small/channels/ok_h5_ptrnil	unknown	-
+gen/small/channels/ok_len	possible	-
+gen/small/channels/ok_one_for_each	possible	-
+gen/small/channels/ok_one_or_the_other_for_each	possible	-
+gen/small/channels/ok_producer_consumer	possible	-
+gen/small/channels/ok_two_callers_fit	possible	-
+gen/small/channels/ok_what_it_holds	possible	-
+gen/small/contexts/bad_poll_ignores_ctx	proven	a call to the system may give an error at some time, which ends the loop
+gen/small/contexts/bad_timeout_goroutine	proven	time passes in the model: it ends after a timer of an hour
+gen/small/contexts/bad_wider_ctx	proven	time passes in the model: it ends after a timer of an hour
+gen/small/flags/bad_p7_len	possible	-
+gen/small/flags/bad_poll_stat_default	proven	a call to the system may give an error at some time, which ends the loop
+gen/small/flags/ok_d1_many	limited	-
+gen/small/flags/ok_e5_unknown	bug	true with an argument on the command line; the case runs without one
+gen/small/flags/ok_from_far_up	possible	-
+gen/small/io/bad_conn_read	possible	-
+gen/small/io/bad_conn_write	proven	a write to a connection is taken to end, which the verdict says; nobody reads this one
+gen/small/io/bad_exec_no_ctx	proven	a command is taken to end by itself, and this one sleeps
+gen/small/io/bad_exec_run_no_ctx	proven	a command is taken to end by itself, and this one sleeps
+gen/small/io/bad_pipe_write	proven	a write to a pipe is taken to end, which the verdict says; nobody reads this one
+gen/small/io/bad_reader_conn_own_type_too	possible	-
+gen/small/io/ok_echo_worker	possible	-
+gen/small/libraries/bad_a_library_that_writes_to_the_programs	possible	-
+gen/small/libraries/bad_c_append_lib	possible	-
+gen/small/libraries/bad_c_plain_lib	possible	-
+gen/small/libraries/bad_d_generic_writer	possible	-
+gen/small/libraries/bad_d_stringer	possible	-
+gen/small/libraries/bad_e_fprintln	possible	-
+gen/small/libraries/bad_idle_replacer_write	possible	-
+gen/small/libraries/bad_idle_strings_writeto	possible	-
+gen/small/libraries/bad_k12_mulock	possible	-
+gen/small/libraries/bad_k13_handler	possible	-
+gen/small/libraries/bad_k14_later	possible	-
+gen/small/libraries/bad_k15_global	possible	-
+gen/small/libraries/bad_k16_field	possible	-
+gen/small/libraries/bad_k17_orlogger	possible	-
+gen/small/libraries/bad_k19_flag	possible	-
+gen/small/libraries/bad_k1_logwriter	possible	-
+gen/small/libraries/bad_k20_tmpl	possible	-
+gen/small/libraries/bad_k2_lognew	possible	-
+gen/small/libraries/bad_k3_slog	possible	-
+gen/small/libraries/bad_k4_slogdefault	possible	-
+gen/small/libraries/bad_k6_json	possible	-
+gen/small/libraries/bad_l10_jsonnested	proven	reflection: encoding/json calls a method of a type inside the value
+gen/small/libraries/bad_l11_unmarshal	possible	-
+gen/small/libraries/bad_l13_printf_struct	proven	reflection: fmt calls a method of a type inside the value
+gen/small/libraries/bad_l5_walk	possible	-
+gen/small/libraries/bad_l9_json	possible	-
+gen/small/libraries/bad_one_of_two_writers	possible	-
+gen/small/libraries/bad_shown	possible	-
+gen/small/libraries/bad_string_of_what_is_in_a_list	possible	-
+gen/small/libraries/bad_string_of_what_is_printed	possible	-
+gen/small/libraries/bad_string_takes_the_lock_its_caller_holds	possible	-
+gen/small/libraries/ok_a_function_that_is_only_printed	possible	-
+gen/small/libraries/ok_a_library_that_is_given_another_writer_elsewhere	possible	-
+gen/small/libraries/ok_an_error_that_isnt_an_errors	possible	-
+gen/small/locks/bad_a_semaphore_filled_past_its_capacity	possible	-
+gen/small/locks/ok_a_semaphore_filled_up_to_its_capacity	possible	-
+gen/small/locks/ok_another_in_an_array	possible	-
+gen/small/locks/ok_sem_fill_cap	possible	-
+gen/small/loops/bad_a_byte_that_wraps_room_for_2	possible	-
+gen/small/loops/bad_a_counter_up_to_all_its_type_holds	possible	-
+gen/small/loops/bad_a_field_set_in_between	possible	-
+gen/small/loops/bad_a_list_appended_to_room_for_2	possible	-
+gen/small/loops/bad_appended	possible	-
+gen/small/loops/bad_by_minus_two	possible	-
+gen/small/loops/bad_byte_le	possible	-
+gen/small/loops/bad_byte_wraps	possible	-
+gen/small/loops/bad_captured_count_changed	possible	-
+gen/small/loops/bad_field_count_changed	possible	-
+gen/small/loops/bad_field_count_changed_by_callee	possible	-
+gen/small/loops/bad_field_count_decoded	possible	-
+gen/small/loops/bad_field_count_other_struct	possible	-
+gen/small/loops/bad_field_count_struct_replaced	possible	-
+gen/small/loops/bad_float	possible	-
+gen/small/loops/bad_grows_in_func	possible	-
+gen/small/loops/bad_int8_ge	possible	-
+gen/small/loops/bad_int8_wraps	possible	-
+gen/small/loops/bad_it	possible	-
+gen/small/loops/bad_l10_twice	possible	-
+gen/small/loops/bad_l6_oneleft	possible	-
+gen/small/loops/bad_num_goroutine	possible	-
+gen/small/loops/bad_range_grows_list	possible	-
+gen/small/loops/bad_retry_until	proven	a call to the system may succeed at some time, which ends the loop
+gen/small/loops/bad_rounds_after_break	possible	-
+gen/small/loops/bad_set_once_it_was_read	possible	-
+gen/small/loops/bad_split	possible	-
+gen/small/loops/bad_string_bytes	possible	-
+gen/small/loops/bad_the_struct_replaced	possible	-
+gen/small/loops/bad_through_a_pointer	possible	-
+gen/small/loops/bad_trygo_limited_runs_inline	possible	-
+gen/small/loops/bad_twin_len_fills	possible	-
+gen/small/loops/ok_a_byte_that_wraps_room_for_3	possible	-
+gen/small/loops/ok_a_captured_variable	possible	-
+gen/small/loops/ok_a_counter_that_wraps_to_its_limit	possible	-
+gen/small/loops/ok_a_field	possible	-
+gen/small/loops/ok_a_fields_length	possible	-
+gen/small/loops/ok_a_length_that_shrinks	stopped	no verdict in 2 minutes: the length isn't known, so the search has no end
+gen/small/loops/ok_a_list_appended_to_room_for_3	possible	-
+gen/small/loops/ok_appended	possible	-
+gen/small/loops/ok_backoff	possible	-
+gen/small/loops/ok_byte_wraps	possible	-
+gen/small/loops/ok_captured_count	possible	-
+gen/small/loops/ok_counts_field_count	possible	-
+gen/small/loops/ok_field_len	possible	-
+gen/small/loops/ok_float	possible	-
+gen/small/loops/ok_int8_wraps	possible	-
+gen/small/loops/ok_l5_nested	stopped	no verdict in 2 minutes: a list of functions in a map
+gen/small/loops/ok_minus_in_test	possible	-
+gen/small/loops/ok_queue_down	stopped	no verdict in 2 minutes: the length isn't known, so the search has no end
+gen/small/loops/ok_split	possible	-
+gen/small/loops/ok_string_bytes	possible	-
+gen/small/loops/ok_trygo_limited	possible	-
+gen/small/panics/bad_defer_uncounted_outer	possible	-
+gen/small/panics/ok_defer_forever	possible	-
+gen/small/panics/ok_many_deferred_closes_under_a_recover	limited	-
+gen/small/panics/ok_recover_maybe_rest	bug	true with four arguments on the command line; the case runs without one
+gen/small/programs/bad_b7_drainlimit	possible	-
+gen/small/programs/bad_panic_in_worker_after_stop	proven	a panic of the runtime itself, a write to a nil map, isn't modelled
+gen/small/programs/bad_worker_nil_deref	proven	a panic of the runtime itself, a nil pointer, isn't modelled
+gen/small/programs/ok_b7_drainlimit	possible	-
+gen/small/programs/ok_gen_queue	possible	-
+gen/small/programs/ok_nine_deep	limited	-
+gen/small/programs/ok_pool_dynamic	limited	-
+gen/small/programs/ok_size_stages_4	possible	-
+gen/small/programs/ok_size_stages_6	possible	-
+gen/small/signals/bad_an_unbuffered_one_while_main_sleeps	possible	-
+gen/small/signals/bad_ignore	proven	time passes in the model: it ends after a timer of an hour
+gen/small/signals/bad_notify_ignored	proven	time passes in the model: it ends after a timer of an hour
+gen/small/signals/bad_notify_one_of_two	possible	-
+gen/small/signals/bad_sw_dispatch	possible	-
+gen/small/signals/bad_switch	possible	-
+gen/small/signals/bad_unbuffered_busy	possible	-
+gen/small/signals/ok_notify_iface	possible	-
+gen/small/signals/ok_notify_one_of_two	possible	-
+gen/small/timers/bad_sleep_hour	proven	time passes in the model: it ends after a timer of an hour
+gen/small/timers/bad_timer_hour	proven	time passes in the model: it ends after a timer of an hour
+gen/small/values/bad_append_result_written	possible	-
+gen/small/values/bad_index_nil	possible	-
+gen/small/values/bad_index_store	possible	-
+gen/small/values/bad_len_chan	possible	-
+gen/small/values/bad_nil_timeout	possible	-
+gen/small/values/ok_a_sum	possible	-
+gen/small/values/ok_an_error_looked_at_for_each_started	possible	-
+gen/small/values/ok_field_count	possible	-
+gen/small/values/ok_kept_in_another	possible	-
+gen/small/values/ok_kept_over_a_wait	possible	-
+gen/small/values/ok_three_more_maybe	limited	-
+gen/small/values/ok_what_a_channel_holds	possible	-
+gen/small/values/ok_what_the_library_splits	possible	-
+gen/small/waitgroups/bad_errgroup_limit	possible	-
+gen/small/waitgroups/bad_limit_waits_for_itself	possible	-
+gen/small/waitgroups/bad_limit_zero	possible	-
+gen/small/waitgroups/ok_eg_limit	possible	-
+p/RegressionTests/Feature1SMLevelDecls/Correct/BugRepro	no bug at random	a real bug, though P's folder says Correct: about one random schedule in 29,000 finds it, and check -x does
+p/RegressionTests/Liveness/DynamicError/Liveness_1_WarmState	no bug at random	the spec alternates hot and warm, so it is never hot for half a schedule, as in P's own random search; check -x finds it

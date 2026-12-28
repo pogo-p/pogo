@@ -1,0 +1,13 @@
+# The verify tests' run config: a shorter solver timeout, a small counterexample search, and what varies by machine
+# pinned. A test's --set overrides it.
+version: "1"
+verify:
+  timeout: 10s
+  workers: 4
+  depth: 5
+  machines: 2
+  search-timeout: 3s
+  explore: 50000
+  explore-timeout: 10s
+  search-memory: 1024
+  solver-memory: 4096

@@ -625,12 +625,12 @@ func (ps *parser) testDecl(impl bool) {
 			pt.Twise = 2
 		} else if ps.is("(") && ps.peekAt(2).text == "wise" {
 			ps.next()
-			pos := ps.peek().pos
-			n := ps.intLit("twise number must be an integer")
-			if n < 1 || n > int64(len(pt.Domain)) {
-				panic(errAt(pos, "twise number must be in 1..%d", len(pt.Domain)))
+			num := ps.next()
+			n, err := strconv.Atoi(num.text)
+			if err != nil || n < 1 || n > len(pt.Domain) {
+				panic(errAt(num.pos, "twise number must be in 1..%d", len(pt.Domain)))
 			}
-			pt.Twise = int(n)
+			pt.Twise = n
 			ps.expect("wise")
 			ps.expect(")")
 		}

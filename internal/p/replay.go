@@ -25,7 +25,7 @@ type proofOnly string
 type message struct {
 	to int
 	ev event
-	n  int
+	n  int64
 }
 
 func (a message) is(b message) bool {
@@ -66,7 +66,7 @@ type replaying struct {
 	sent    []message
 	flying  []message
 	pending map[int]goingTo                               // by machine ID
-	count   int                                           // the step's next label's action count
+	count   int64                                         // the step's next label's action count
 	fault   string                                        // the program's failure that stopped the last step
 	pick    func(n int) int                               // explicit search: which of n alternatives a choice takes, instead of the model's
 	lookup  func(name string, args []Value) (Value, bool) // a fixed world's pure functions without a body, not the model's
@@ -449,7 +449,7 @@ type modelState struct {
 	vars         [][]Value
 	sent, flying []message
 	pending      map[int]goingTo
-	count        int
+	count        int64
 }
 
 // model reads rs as P values, the world's machines numbered as p does.
@@ -506,11 +506,11 @@ func (p printer) labelMessage(l smt.Sexp) (message, bool) {
 }
 
 // count is label l's action count.
-func (p printer) count(l smt.Sexp) int { return p.int(l.List[3]) }
+func (p printer) count(l smt.Sexp) int64 { return p.int(l.List[3]) }
 
-func (p printer) int(v smt.Sexp) int {
+func (p printer) int(v smt.Sexp) int64 {
 	n, _ := p.value(v).(IntV)
-	return int(n)
+	return int64(n)
 }
 
 // load sets r's machines and monitors to the model's state, or says why a replay can't start from it.

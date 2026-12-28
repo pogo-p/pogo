@@ -42,7 +42,7 @@ type xstate struct {
 	ms           []xmachine // machines, then monitors
 	sent, flying []message
 	pending      map[int]goingTo
-	count        int
+	count        int64
 	flown        []int   // sent[i] is flying[flown[i]], for i < len(flown): encoded once; snapshot's only
 	vals         []Value // the arrays of ms' vals and hs, each machine's a part: a scratch state reuses them
 	hs           []uint64

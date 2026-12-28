@@ -26,6 +26,17 @@ func TestKeywordNames(t *testing.T) {
 	}
 }
 
+// TestWiseNumber: a test takes 1 to all of its parameters together, and any other number is an error, however large.
+func TestWiseNumber(t *testing.T) {
+	for wise, ok := range map[string]bool{"1": true, "2": true, "0": false, "3": false, "4294967298": false} {
+		_, err := p.Parse(p.Source{Name: "w.p", Text: "param a, b: int;\nmachine Main { start state S { } }\n" +
+			"test param (a in [1, 2], b in [1, 2]) (" + wise + " wise) T [main=Main]: { Main };"})
+		if ok != (err == nil) || err != nil && !strings.Contains(err.Error(), "twise number must be in 1..2") {
+			t.Errorf("%s wise: %v", wise, err)
+		}
+	}
+}
+
 // TestFairChooseTypes: choose(values, fair) takes collections whose elements have one type.
 func TestFairChooseTypes(t *testing.T) {
 	for args, ok := range map[string]bool{"a, a": true, "a, b": true, "a, c": false, "a, 1": false, "1, a": false} {

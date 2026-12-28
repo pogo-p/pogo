@@ -252,7 +252,7 @@ func (c *stateCodec) append(b []byte, st *xstate) []byte {
 	for id, g := range st.pending {
 		b = c.value(binary.AppendUvarint(binary.AppendVarint(b, int64(id)), c.id(g.s)), g.arg)
 	}
-	b = binary.AppendVarint(b, int64(st.count))
+	b = binary.AppendVarint(b, st.count)
 	binary.LittleEndian.PutUint32(b[start:], uint32(len(b)-start-4)) //nolint:gosec // a state's size fits
 	return b
 }
@@ -260,7 +260,7 @@ func (c *stateCodec) append(b []byte, st *xstate) []byte {
 func (c *stateCodec) messages(b []byte, msgs []message) []byte {
 	b = binary.AppendUvarint(b, uint64(len(msgs)))
 	for _, m := range msgs {
-		b = binary.AppendVarint(binary.AppendVarint(b, int64(m.to)), int64(m.n))
+		b = binary.AppendVarint(binary.AppendVarint(b, int64(m.to)), m.n)
 		b = c.value(binary.AppendUvarint(b, c.eventID(m.ev.name)), m.ev.payload)
 	}
 	return b
@@ -350,7 +350,7 @@ func (c *stateCodec) state(st *xstate, enc []byte, machines int) *xstate {
 			st.pending[id] = goingTo{s, d.value()}
 		}
 	}
-	st.count = int(d.int())
+	st.count = d.int()
 	return st
 }
 
@@ -376,7 +376,7 @@ func (d *decoder) fixed() uint64 {
 func (d *decoder) messages(out []message) []message {
 	for n := d.uint(); n > 0; n-- {
 		var m message
-		m.to, m.n = int(d.int()), int(d.int())
+		m.to, m.n = int(d.int()), d.int()
 		m.ev.name, _ = d.c.val(d.uint()).(string)
 		m.ev.payload = d.value()
 		out = append(out, m)

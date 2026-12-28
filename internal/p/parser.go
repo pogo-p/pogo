@@ -626,9 +626,11 @@ func (ps *parser) testDecl(impl bool) {
 		} else if ps.is("(") && ps.peekAt(2).text == "wise" {
 			ps.next()
 			pos := ps.peek().pos
-			if pt.Twise = int(ps.intLit("twise number must be an integer")); pt.Twise < 1 || pt.Twise > len(pt.Domain) {
+			n := ps.intLit("twise number must be an integer")
+			if n < 1 || n > int64(len(pt.Domain)) {
 				panic(errAt(pos, "twise number must be in 1..%d", len(pt.Domain)))
 			}
+			pt.Twise = int(n)
 			ps.expect("wise")
 			ps.expect(")")
 		}

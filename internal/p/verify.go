@@ -1944,23 +1944,11 @@ func (v *verifier) finiteWorld(ctx context.Context, bin string, prelude []string
 	}
 	body := slices.Concat([]string{setLogic}, prelude, q.between(mark{}, q.mark()))
 	go func() {
-		r, err := smt.Sat, error(nil) // no solver: no evidence, no warning
-		if s, serr := smt.StartOnce(ctx, bin); serr == nil {
-			defer func() { _ = s.Close() }()
-			if err = s.SetTimeout(finiteLimit); err == nil {
-				err = s.Do(slices.Concat(smt.Tuning(), smt.RefuteTuning(), smt.FiniteTuning(), body)...)
-			}
-			if err == nil {
-				r, err = s.Check()
-			}
-			if err == nil && r == smt.Unknown && s.Incomplete() {
-				r = smt.Sat // can't decide the fragment (sizeof's sequences): no evidence, as without a solver
-			}
-		}
+		r, err := findFinite(ctx, bin, body, true)
 		if errors.Is(err, smt.ErrOverdue) {
 			r, err = smt.Unknown, nil
 		}
-		if err != nil || r != smt.Unknown { // sat: a finite world; unsat: the consistency check says so
+		if err != nil || r != smt.Unknown { // an error is no evidence; sat: a finite world; unsat: the consistency check says so
 			out <- ""
 			return
 		}
@@ -2035,25 +2023,29 @@ type startCheck struct {
 	inits, together string
 }
 
-// refute starts a solver on base and cmds, with model-based instantiation when mbqi is set, and checks them within
-// finiteLimit.
-func refute(ctx context.Context, bin string, base, cmds []string, mbqi bool) (smt.Result, error) {
+// findFinite looks for a finite world where script holds, within finiteLimit: unknown is only running out of time, as a
+// fragment cvc5 can't decide (sizeof's sequences) counts as sat. mbqi adds model-based instantiation.
+func findFinite(ctx context.Context, bin string, script []string, mbqi bool) (smt.Result, error) {
 	s, err := smt.StartOnce(ctx, bin)
 	if err != nil {
 		return smt.Unknown, err
 	}
 	defer func() { _ = s.Close() }()
-	tuning := smt.Tuning()
+	tuning := slices.Concat(smt.Tuning(), smt.FiniteTuning())
 	if mbqi {
 		tuning = append(tuning, smt.RefuteTuning()...)
 	}
 	if err = s.SetTimeout(finiteLimit); err == nil {
-		err = s.Do(slices.Concat(tuning, base, cmds)...)
+		err = s.Do(slices.Concat(tuning, script)...)
 	}
 	if err != nil {
 		return smt.Unknown, err
 	}
-	return s.Check()
+	r, err := s.Check()
+	if err == nil && r == smt.Unknown && s.Incomplete() {
+		r = smt.Sat
+	}
+	return r, err
 }
 
 // solve gives the warning, or "", on the channel, solving in the background like finiteWorld. It names the init
@@ -2068,11 +2060,12 @@ func (c *startCheck) solve(ctx context.Context, bin string, prelude []string) <-
 	go func() {
 		var plain atomic.Bool // cvc5 rejects some array queries with mbqi: once it has, ask without
 		unsat := func(cmds []string) bool {
+			script := slices.Concat(base, cmds)
 			mbqi := !plain.Load()
-			res, err := refute(ctx, bin, base, cmds, mbqi)
+			res, err := findFinite(ctx, bin, script, mbqi)
 			if _, failed := solverFailed(ctx, err); failed && mbqi {
 				plain.Store(true)
-				res, err = refute(ctx, bin, base, cmds, false)
+				res, err = findFinite(ctx, bin, script, false)
 			}
 			return err == nil && res == smt.Unsat
 		}

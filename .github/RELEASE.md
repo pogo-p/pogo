@@ -1,10 +1,11 @@
 # Releasing pogo
 
 Nothing here starts by itself: every workflow is run by hand. `publish.sh` and `changelog.sh` are in the maintainer's own repository, from
-which each release comes here as one commit. [UNRELEASED.md](UNRELEASED.md) lists what changed since the last one. A release is three
-steps, X.Y.Z being its version:
+which each merged pull request comes here as one commit. [UNRELEASED.md](UNRELEASED.md) lists what changed since the last release. A
+release is three steps, X.Y.Z being its version:
 
-1. `scripts/publish.sh X.Y.Z origin/main --push` puts one commit and the tag `vX.Y.Z` on GitHub. Nothing is released yet.
+1. `scripts/publish.sh origin/main X.Y.Z --push` puts the commits that GitHub lacks there, one for one, and the tag `vX.Y.Z` on the last.
+   Nothing is released yet. Without X.Y.Z it puts them there between releases.
    GitHub then scans the code for about three minutes: read any [new alert](https://github.com/pogo-p/pogo/security/code-scanning)
    before step 3.
 2. `gh workflow run release.yml -R pogo-p/pogo --ref vX.Y.Z` runs the tests and builds everything. The tag matters: on `main` it is a
@@ -25,8 +26,8 @@ steps, X.Y.Z being its version:
 - [ ] The actions in `.github/workflows` are at their latest releases, each pinned by its SHA with the version beside it
 - [ ] The image works: `podman build -t pogo .`, then in it `pogo version`, `check` on `testdata/pogo/tutorial/1_ClientServer` and
       `verify` on `testdata/pogo/tutorial/2_TwoPhaseCommitVerification/Single`
-- [ ] A dry run: `POGO_PUBLISH_DIR=/tmp/pogo-publish-dry scripts/publish.sh X.Y.Z origin/main`. In that folder,
-      `go generate ./internal/smt && go test -timeout 60m ./...` passes, and no file names a private path or host
+- [ ] A dry run: `POGO_PUBLISH_DIR=/tmp/pogo-publish-dry scripts/publish.sh origin/main X.Y.Z`. In that folder,
+      `go generate ./internal/smt && go test -timeout 60m ./...` passes, and no file or commit message names a private path, host or service
 - [ ] After a change to the workflows, a rehearsal: `gh workflow run release.yml -R pogo-p/pogo`
 
 ## After

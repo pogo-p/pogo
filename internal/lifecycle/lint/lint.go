@@ -25,7 +25,7 @@ var CtxRoot = &analysis.Analyzer{
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run: calls(func(p *analysis.Pass, c inspector.Cursor, fn string, in place) {
 		if (fn == "context.Background" || fn == "context.TODO") && in < firstCtx && !cleansUp(p, c) && !argumentOf(p, c, measure) {
-			report(p, c.Node().Pos(), !argumentOf(p, c, ownEnd), fn+" outside func main: a shutdown can't reach what uses it; take the ctx from the caller")
+			report(p, c.Node().Pos(), hasCtx(p, c) && !argumentOf(p, c, ownEnd), fn+" outside func main: a shutdown can't reach what uses it; take the ctx from the caller")
 		}
 	}),
 }
@@ -36,7 +36,7 @@ var Sleep = &analysis.Analyzer{
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run: calls(func(p *analysis.Pass, c inspector.Cursor, fn string, _ place) {
 		if fn == "time.Sleep" {
-			p.Reportf(c.Node().Pos(), "time.Sleep ignores ctx: a shutdown waits until it is over; wait for ctx.Done() or a time.Timer in a select")
+			report(p, c.Node().Pos(), hasCtx(p, c), "time.Sleep ignores ctx: a shutdown waits until it is over; wait for ctx.Done() or a time.Timer in a select")
 		}
 	}),
 }
@@ -200,7 +200,7 @@ var CtxField = &analysis.Analyzer{
 	Run: nodes(true, func(p *analysis.Pass, _ inspector.Cursor, st *ast.StructType) {
 		for _, fld := range st.Fields.List {
 			if isCtx(p.TypesInfo.TypeOf(fld.Type)) {
-				p.Reportf(fld.Pos(), "context.Context stored in a struct: calls that use it don't end with their own caller's ctx; pass it to each as the first argument")
+				report(p, fld.Pos(), false, "context.Context stored in a struct: calls that use it don't end with their own caller's ctx; pass it to each as the first argument")
 			}
 		}
 	}),
@@ -251,6 +251,20 @@ var (
 	measure = regexp.MustCompile(`^\(go\.opentelemetry\.io/otel/metric\.\w+\)\.(Add|Record)$`) // has nothing to stop
 	ownEnd  = regexp.MustCompile(`^context\.With(Cancel|Timeout|Deadline)(Cause)?$`)           // gives a ctx that ends without the caller's
 )
+
+// hasCtx: the code at c could use a ctx in scope, or that of an *http.Request.
+func hasCtx(p *analysis.Pass, c inspector.Cursor) bool {
+	at := c.Node().Pos()
+	for s := p.Pkg.Scope().Innermost(at); s != nil && s != p.Pkg.Scope(); s = s.Parent() {
+		for _, name := range s.Names() {
+			_, o := s.LookupParent(name, at) // nil when it is declared after at
+			if v, ok := o.(*types.Var); ok && (isCtx(v.Type()) || v.Type().String() == "*net/http.Request") {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // argumentOf: c is an argument of a call of a function whose full name matches.
 func argumentOf(p *analysis.Pass, c inspector.Cursor, name *regexp.Regexp) bool {

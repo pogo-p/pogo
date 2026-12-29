@@ -135,9 +135,9 @@ so lint code you would build.
 
 ```text
 $ pogo lint
-nap.go:5:14: warning: time.Sleep ignores ctx (sleep)
-    5 | func nap() { time.Sleep(1) }
-      |              ^
+nap.go:5:33: warning: time.Sleep ignores ctx (sleep)
+    5 | func nap(ctx context.Context) { time.Sleep(1) }
+      |                                 ^
   why: a shutdown waits until it is over
   fix: wait for ctx.Done() or a time.Timer in a select
 ```
@@ -155,9 +155,11 @@ nap.go:5:14: warning: time.Sleep ignores ctx (sleep)
 A function that only func main uses, and not in a `go` statement, counts as main too: `run` in `err := run()`, and what only `run`
 uses. For ctxroot it doesn't once there is a ctx that it could be given.
 
-Two kinds of warnings show only with `--strict`, or `lint.strict: true` in `.pogo.yml`, because the code may be right for a reason that
-lint can't see:
+Some warnings show only with `--strict`, or `lint.strict: true` in `.pogo.yml`, because the code may be right for a reason that lint
+can't see:
 
+- ctxroot and sleep where the code has no ctx to use: none is in scope, nor an `*http.Request`, which carries one.
+- ctxfield, always: work that outlives the call that starts it may need its ctx kept.
 - goctx for a goroutine that may end some other way, such as when its connection is closed. Without `--strict` it warns only of an
   endless loop that has no way out: no `return`, `break` or `goto`.
 - ctxroot for `context.WithCancel(context.Background())`, and `WithTimeout` or `WithDeadline`: that ctx has an end of its own.

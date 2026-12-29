@@ -28,9 +28,10 @@ func TestMainParts(t *testing.T) {
 	analysistest.Run(t, fixtures, both(lint.CtxRoot, lint.Shutdown), "mainparts")
 }
 
-// TestSure: a goroutine that may end some other way and a ctx with its own end are reported as unsure, and nothing else is.
+// TestSure: a goroutine that may end some other way, a ctx with its own end or in a struct, and a new ctx or a sleep where there is
+// no ctx to use are reported as unsure, and nothing else is.
 func TestSure(t *testing.T) {
-	sure := both(lint.CtxRoot, lint.GoCtx)
+	sure := both(both(lint.CtxRoot, lint.GoCtx), both(lint.Sleep, lint.CtxField))
 	all := sure.Run
 	sure.Run = func(p *analysis.Pass) (any, error) {
 		q := *p

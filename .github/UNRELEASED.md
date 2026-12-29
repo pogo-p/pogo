@@ -9,8 +9,7 @@ such as an install script, has none.
 ## Features
 
 - `pogo lint`: a comment `//pogo:ignore <rule> <why>`, behind a line of Go or above it, silences one rule there.
-- `pogo lint`: Go warnings that it isn't sure about show only with `--strict` or `lint.strict`: a goroutine without a ctx that may end some
-  other way, and a new ctx that has its own cancel or timeout.
+- `pogo lint`: shows Go warnings about code that is often right only with `--strict`, or `lint.strict` in the config.
 - `pogo lint`: a Go warning shows the line of code it is about, why it matters and how to fix it.
 - `pogo lint`, `pogo check`, `pogo verify`: warn of a P state that is never entered though a `goto` leads to it, such as two states that
   only go to each other.

@@ -122,13 +122,13 @@ func TestLintCommand(t *testing.T) {
 		}
 	}
 	must(0, "lint")
-	if err := os.WriteFile("nap.go", []byte("package main\n\nimport \"time\"\n\nfunc nap() { time.Sleep(1) }\n"), 0o600); err != nil {
+	if err := os.WriteFile("nap.go", []byte("package main\n\nimport (\"context\"; \"time\")\n\nfunc nap(ctx context.Context) { time.Sleep(1) }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	must(1, "lint")
-	if want := `nap.go:5:14: warning: time.Sleep ignores ctx (sleep)
-    5 | func nap() { time.Sleep(1) }
-      |              ^
+	if want := `nap.go:5:33: warning: time.Sleep ignores ctx (sleep)
+    5 | func nap(ctx context.Context) { time.Sleep(1) }
+      |                                 ^
   why: a shutdown waits until it is over
   fix: wait for ctx.Done() or a time.Timer in a select
 
@@ -185,7 +185,7 @@ func TestLintIgnore(t *testing.T) {
 	} {
 		for name, src := range map[string]string{
 			"go.mod": "module demo\n\ngo 1.27\n",
-			"nap.go": "package demo\n\nimport (\"context\"; \"time\")\nvar _, _ = context.Background, time.Sleep\nfunc nap() {\n" + c.body + "\n}\n",
+			"nap.go": "package demo\n\nimport (\"context\"; \"time\")\nvar _, _ = context.Background, time.Sleep\nfunc nap(ctx context.Context) {\n" + c.body + "\n}\n",
 		} {
 			if err := os.WriteFile(name, []byte(src), 0o600); err != nil { //nolint:gosec // the test's own files
 				t.Fatal(err)

@@ -3,10 +3,43 @@ package sure
 import (
 	"context"
 	"net"
+	"net/http"
 	"time"
 )
 
 type server struct{ ln net.Listener }
+
+type worker struct{ ctx context.Context }
+
+func noCtx() {
+	use(context.Background())
+	time.Sleep(time.Second)
+	go func() { use(context.TODO()) }()
+	ctx := context.Background()
+	time.Sleep(time.Second) // want `time.Sleep ignores ctx`
+	use(ctx)
+}
+
+func laterCtx(w worker) {
+	time.Sleep(time.Second)
+	ctx := w.ctx
+	use(ctx)
+}
+
+func unnamedCtx(context.Context) { time.Sleep(time.Second) }
+
+func hasCtx(ctx context.Context) {
+	time.Sleep(time.Second) // want `time.Sleep ignores ctx`
+	time.AfterFunc(time.Second, func() {
+		use(context.Background()) // want `context.Background outside func main`
+	})
+	use(ctx)
+}
+
+func handle(_ http.ResponseWriter, r *http.Request) {
+	use(context.Background()) // want `context.Background outside func main`
+	_ = r
+}
 
 func (s *server) accept() {
 	for {

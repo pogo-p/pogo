@@ -135,13 +135,25 @@ so lint code you would build.
 
 | Rule | Flags |
 |---|---|
-| ctxroot | `context.Background`/`TODO` outside func main and tests |
-| goctx | a `go` statement that neither passes nor captures a `context.Context` |
+| ctxroot | `context.Background`/`TODO` outside main and tests, unless it is for cleaning up: in a `defer`, or after `<-ctx.Done()` |
+| goctx | a `go` statement outside tests that neither passes nor captures a `context.Context`, unless it runs an `http.Server` that the package shuts down |
 | sleep | `time.Sleep` outside tests (it ignores cancellation) |
-| shutdown | `signal.Notify*`, `os.Exit` or `log.Fatal*` outside func main |
+| shutdown | `signal.Notify*` outside main; `os.Exit` or `log.Fatal*` outside func main itself, as they skip every `defer` |
 | ctxfirst | a `context.Context` parameter that isn't first |
 | ctxfield | a `context.Context` stored in a struct |
 | replyerr | a reply's error field (`retCode`, `error`, `success`, ...) that is decoded but never read, while its data is |
+
+A function that only func main uses, and not in a `go` statement, counts as main too: `run` in `err := run()`, and what only `run`
+uses. For ctxroot it doesn't once there is a ctx that it could be given.
+
+Where a rule is wrong about one line, say so behind it or above it: `//pogo:ignore <rule> <why>`, or several rules with commas between.
+Without a reason it silences nothing, and once the rule has no warning there, `pogo lint` asks you to remove it. Together with another
+`//pogo:` comment, it goes on top.
+
+```go
+//pogo:ignore ctxroot a counter, nothing to stop
+c.Add(context.Background(), 1)
+```
 
 ## Main limits
 

@@ -168,7 +168,18 @@ func TestLintRules(t *testing.T) {
 	for _, c := range []struct{ name, src, want string }{
 		{"unhandled event", "event eGo;\nmachine Car { start state S { } }\nmachine M { var c: Car; start state S { entry { send c, eGo; } } }",
 			"no state of Car handles, defers or ignores eGo"},
-		{"unreachable state", "machine M { start state S { } state T { } }", "state M.T: no goto leads to it"},
+		{"unreachable state", "machine M { start state S { } state T { } }", "state M.T is never entered"},
+		{"states only of each other", "machine M { start state S { } state T { entry { goto U; } } state U { entry { goto T; } } }",
+			"state M.U is never entered: no goto to it runs"},
+		{"state of its own", "machine M { start state S { } state T { entry { goto T; } } }", "state M.T is never entered"},
+		{"goto in a function that is not called", "machine M { start state S { } state T { } fun f() { goto T; } }", "state M.T is never entered"},
+		{"never entered in a spec", "event eGo;\nspec M observes eGo { start state S { on eGo do { } } state T { on eGo goto T; } }\n" +
+			"machine N { start state S { entry { announce eGo; } } }", "state M.T is never entered"},
+		{"every way to enter a state", "event eGo;\nmachine M { start state S { entry { f(); } on eGo do { if ($) { goto U; } } exit { } }\n" +
+			"state T { on eGo goto V with { } } state U { entry { raise eGo; } on eGo goto T; }\n" +
+			"state V { entry { receive { case eGo: { g(1); } } } } state W { on null goto X; } state X { }\n" +
+			"fun f() { while (true) { h(); } } fun h() { raise eGo; } fun g(n: int) { if (n > 0) { k(); } } fun k() { goto W; } }\n" +
+			"machine N { start state S { entry { send new M(), eGo; } } }", ""},
 		{"handler never runs", "event eGo;\nmachine M { start state S { on eGo do { } } }", "M.S on eGo: nothing sends or raises eGo"},
 		{"clean", "event eGo;\nmachine Car { start state S { on eGo goto T; } state T { ignore eGo; } }\n" +
 			"machine M { var c: Car; start state S { entry { send c, eGo; } } }", ""},

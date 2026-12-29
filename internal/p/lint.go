@@ -7,7 +7,7 @@ import (
 )
 
 // lint warns of what is plainly wrong in a program P still compiles: a send no state of its target's machine can take,
-// a state no goto leads to, a handler for an event nothing names.
+// a state that is never entered, a handler for an event nothing names.
 func (prog *Program) lint() {
 	var funs []*FunDecl
 	add := func(f *FunDecl) {
@@ -31,7 +31,6 @@ func (prog *Program) lint() {
 		}
 	}
 	funs = withReceives(funs)
-	reached := map[*StateDecl]bool{}
 	recv := map[string]bool{} // events a receive case takes
 	var sends []*SendStmt
 	for _, f := range funs {
@@ -39,8 +38,6 @@ func (prog *Program) lint() {
 			switch s := s.(type) {
 			case *SendStmt:
 				sends = append(sends, s)
-			case *GotoStmt:
-				reached[s.Target] = true
 			case *ReceiveStmt:
 				for _, c := range s.Cases {
 					for _, e := range c.Events {
@@ -81,18 +78,10 @@ func (prog *Program) lint() {
 			"no state of %s handles, defers or ignores %s: P fails the run when it arrives", m.Name, ev)
 	}
 	for _, m := range prog.Machines {
-		for _, t := range m.States {
-			for _, tr := range t.transitions() {
-				if tr.Kind == Goto {
-					reached[tr.Target] = true
-				}
-			}
-		}
-	}
-	for _, m := range prog.Machines {
+		entered := m.entered()
 		for _, s := range m.States {
-			if s != m.Start && !reached[s] {
-				warn(s.Pos, "add a goto to it, or remove it", "state %s.%s: no goto leads to it", m.Name, s.Name)
+			if !entered[s] {
+				warn(s.Pos, "go to it from a state that is entered, or remove it", "state %s.%s is never entered: no goto to it runs", m.Name, s.Name)
 			}
 			if m.Spec {
 				continue
@@ -105,4 +94,41 @@ func (prog *Program) lint() {
 			}
 		}
 	}
+}
+
+// entered is the states that d may enter: its start, and what the code that runs in an entered state may go to.
+func (d *MachineDecl) entered() map[*StateDecl]bool {
+	in, seen := map[*StateDecl]bool{}, map[*FunDecl]bool{}
+	var enter func(*StateDecl)
+	var run func(*FunDecl)
+	run = func(f *FunDecl) {
+		if f == nil || f.Body == nil || seen[f] {
+			return
+		}
+		seen[f] = true
+		for _, g := range withReceives([]*FunDecl{f}) {
+			for _, c := range g.calls {
+				run(c)
+			}
+			eachStmt(g.Body, func(s Stmt) {
+				if s, ok := s.(*GotoStmt); ok {
+					enter(s.Target)
+				}
+			})
+		}
+	}
+	enter = func(s *StateDecl) {
+		if s == nil || in[s] {
+			return
+		}
+		in[s] = true
+		run(s.Entry)
+		for _, t := range s.transitions() {
+			if run(t.Fun); t.Kind == Goto {
+				enter(t.Target)
+			}
+		}
+	}
+	enter(d.Start)
+	return in
 }

@@ -54,7 +54,7 @@ can't. Otherwise the run may just not have come to it. `--coverage` lists them a
 
 ## Lint
 
-`pogo lint` finds mistakes without running anything: an event the receiver never handles, a state nothing leads to, a
+`pogo lint` finds mistakes without running anything: an event the receiver never handles, a state that is never entered, a
 handler for an event nobody sends.
 
 ```text

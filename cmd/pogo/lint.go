@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/token"
 	"io"
 	"os"
 	"path/filepath"
@@ -50,8 +52,9 @@ func lintCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fail(stderr, err)
 		return exitUsage
 	}
+	fset := token.NewFileSet()
 	// No analyzer uses facts, so dependencies come from export data; a package's test variant holds all its files.
-	pkgs, err := packages.Load(&packages.Config{Context: ctx, Mode: packages.LoadSyntax, Tests: true},
+	pkgs, err := packages.Load(&packages.Config{Context: ctx, Mode: packages.LoadSyntax, Tests: true, Fset: fset},
 		argsOr(fs.Args(), "./...")...)
 	if err == nil && loadErrors(pkgs, stderr) > 0 {
 		err = errors.New("packages have errors")
@@ -60,13 +63,13 @@ func lintCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fail(stderr, err)
 		return exitUsage
 	}
-	g, err := checker.Analyze(analyzers, withoutTestedTwice(pkgs), nil)
+	pkgs = withoutTestedTwice(pkgs)
+	g, err := checker.Analyze(analyzers, pkgs, nil)
 	if err != nil {
 		fail(stderr, err)
 		return exitUsage
 	}
-	wd, _ := os.Getwd()
-	var lines []string
+	var found []lint.Finding
 	for act := range g.All() {
 		if !act.IsRoot {
 			continue
@@ -76,10 +79,18 @@ func lintCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 		for _, d := range act.Diagnostics {
-			pos := act.Package.Fset.Position(d.Pos)
-			pos.Filename = relTo(wd, pos.Filename)
-			lines = append(lines, fmt.Sprintf("%s: %s (%s)", pos, d.Message, act.Analyzer.Name))
+			found = append(found, lint.Finding{Pos: fset.Position(d.Pos), Rule: act.Analyzer.Name, Msg: d.Message})
 		}
+	}
+	var files []*ast.File
+	for _, p := range pkgs {
+		files = append(files, p.Syntax...)
+	}
+	wd, _ := os.Getwd()
+	var lines []string
+	for _, f := range lint.Unsilenced(found, analyzers, fset, files) {
+		f.Pos.Filename = relTo(wd, f.Pos.Filename)
+		lines = append(lines, fmt.Sprintf("%s: %s (%s)", f.Pos, f.Msg, f.Rule))
 	}
 	slices.Sort(lines)
 	for _, l := range slices.Compact(lines) {
@@ -140,7 +151,7 @@ func withAnalyzers(usage func(), w io.Writer) func() {
 		fmt.Fprint(w, `
 P (pogo lint shop.p, or a directory with .p files) warns of mistakes such as:
   an event that the receiver never handles
-  a state that nothing leads to
+  a state that is never entered
   a handler for an event that nobody sends
 
 Go (experimental; pogo lint ./..., the default) runs these analyzers:

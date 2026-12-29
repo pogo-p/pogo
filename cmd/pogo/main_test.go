@@ -133,6 +133,49 @@ func TestLintCommand(t *testing.T) {
 	must(2, "lint", "--enable=bogus")
 }
 
+// TestLintIgnore: a //pogo:ignore comment silences its rule on its line and no more, and one that does nothing is a finding.
+func TestLintIgnore(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const slept, left = "time.Sleep ignores ctx: select on ctx.Done() and a time.Timer (sleep)", "sleep has nothing to say here: remove the comment (ignore)"
+	const form = "write //pogo:ignore <rule> <why>: which rule to silence, and why it is wrong here (ignore)"
+	for _, c := range []struct {
+		body string // from line 6 on
+		args []string
+		want []string
+	}{
+		{body: "//pogo:ignore sleep a pause of the hardware\ntime.Sleep(1)"},
+		{body: "time.Sleep(1) //pogo:ignore sleep a pause of the hardware"},
+		{body: "//pogo:ignore sleep a pause\n// of the hardware\n\ntime.Sleep(1)"},
+		{body: "//pogo:ignore ctxroot,sleep a pause\ntime.Sleep(time.Duration(len(context.Background().Err().Error())))"},
+		{body: "//pogo:ignore sleep one\ntime.Sleep(1)\ntime.Sleep(2)", want: []string{"8:1: " + slept}},
+		{body: "time.Sleep(1) //pogo:ignore sleep one\ntime.Sleep(2)", want: []string{"7:1: " + slept}},
+		{body: "//pogo:ignore sleep\ntime.Sleep(1)", want: []string{"6:1: " + form, "7:1: " + slept}},
+		{body: "//pogo:ignore", want: []string{"6:1: " + form}},
+		{body: "//pogo:ignore nap a pause", want: []string{`6:1: no rule is called "nap": pogo lint --help lists them (ignore)`}},
+		{body: "//pogo:ignore sleep a pause", want: []string{"6:1: " + left}},
+		{body: "//pogo:ignore goctx another rule\ntime.Sleep(1)", want: []string{"6:1: goctx has nothing to say here: remove the comment (ignore)", "7:1: " + slept}},
+		{body: "//pogo:ignore sleep it didn't run\ntime.Sleep(1)", args: []string{"--disable=sleep"}},
+		{body: "//pogo:ignored is another word\ntime.Sleep(1)", want: []string{"7:1: " + slept}},
+	} {
+		for name, src := range map[string]string{
+			"go.mod": "module demo\n\ngo 1.27\n",
+			"nap.go": "package demo\n\nimport (\"context\"; \"time\")\nvar _, _ = context.Background, time.Sleep\nfunc nap() {\n" + c.body + "\n}\n",
+		} {
+			if err := os.WriteFile(name, []byte(src), 0o600); err != nil { //nolint:gosec // the test's own files
+				t.Fatal(err)
+			}
+		}
+		var out, errb, want strings.Builder
+		for _, w := range c.want {
+			want.WriteString("nap.go:" + w + "\n")
+		}
+		code := run(t.Context(), append([]string{"lint"}, c.args...), &out, &errb)
+		if out.String() != want.String() || (code != 0) != (len(c.want) > 0) || errb.Len() > 0 {
+			t.Errorf("%s\nexit %d\n%s%swant\n%s", c.body, code, out.String(), errb.String(), want.String())
+		}
+	}
+}
+
 // set is args with each key=value as a --set.
 func set(args []string, kvs ...string) []string {
 	for _, kv := range kvs {

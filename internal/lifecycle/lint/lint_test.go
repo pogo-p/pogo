@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
 
 	"github.com/pogo-p/pogo/internal/lifecycle/lint"
@@ -17,6 +18,18 @@ func TestAnalyzers(t *testing.T) {
 	for _, a := range lint.Analyzers {
 		analysistest.Run(t, fixtures, a, a.Name)
 	}
-	analysistest.Run(t, fixtures, lint.CtxRoot, "mainok")
+	analysistest.Run(t, fixtures, lint.CtxRoot, "mainok", "cleanup")
 	analysistest.Run(t, fixtures, lint.Shutdown, "mainok")
+	analysistest.Run(t, fixtures, lint.GoCtx, "servers", "neverdown")
+}
+
+// TestMainParts: a function that only main uses counts as main, except for what ends the process.
+func TestMainParts(t *testing.T) {
+	both := &analysis.Analyzer{Name: "both", Doc: "ctxroot and shutdown", Requires: lint.CtxRoot.Requires, Run: func(p *analysis.Pass) (any, error) {
+		if _, err := lint.CtxRoot.Run(p); err != nil {
+			return nil, err
+		}
+		return lint.Shutdown.Run(p)
+	}}
+	analysistest.Run(t, fixtures, both, "mainparts")
 }

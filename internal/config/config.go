@@ -123,10 +123,11 @@ type Output struct {
 	Format string `yaml:"format"` // text | json
 }
 
-// Lint picks the Go analyzers `pogo lint` runs.
+// Lint picks the Go analyzers `pogo lint` runs, and how sure it must be.
 type Lint struct {
 	Enable  []string `yaml:"enable"`
 	Disable []string `yaml:"disable"`
+	Strict  bool     `yaml:"strict"` // warn of code that may be right for a reason lint can't see, too
 }
 
 // Default is the configuration with no file.

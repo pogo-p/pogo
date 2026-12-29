@@ -26,7 +26,8 @@ func lintCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	config.Flags(fs, false)
 	fs.StringSliceP("enable", "E", nil, "Go analyzers to run (default: lint.enable, else all)")
 	fs.StringSliceP("disable", "D", nil, "Go analyzers to skip (default: lint.disable)")
-	config.Bind(fs, "lint.", "enable", "disable")
+	fs.Bool("strict", false, "show the Go warnings that lint isn't sure about too")
+	config.Bind(fs, "lint.", "enable", "disable", "strict")
 	fs.Usage = withAnalyzers(fs.Usage, stderr)
 	if err := fs.Parse(args); err != nil {
 		return parseExit(fs, err, args, stderr)
@@ -79,7 +80,7 @@ func lintCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 		for _, d := range act.Diagnostics {
-			found = append(found, lint.Finding{Pos: fset.Position(d.Pos), Rule: act.Analyzer.Name, Msg: d.Message})
+			found = append(found, lint.Finding{Pos: fset.Position(d.Pos), Rule: act.Analyzer.Name, Msg: d.Message, Unsure: d.Category == lint.Unsure})
 		}
 	}
 	var files []*ast.File
@@ -87,14 +88,22 @@ func lintCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		files = append(files, p.Syntax...)
 	}
 	wd, _ := os.Getwd()
-	var lines []string
+	var lines, unsure []string
 	for _, f := range lint.Unsilenced(found, analyzers, fset, files) {
 		f.Pos.Filename = relTo(wd, f.Pos.Filename)
-		lines = append(lines, fmt.Sprintf("%s: %s (%s)", f.Pos, f.Msg, f.Rule))
+		to := &lines
+		if f.Unsure && !cfg.Lint.Strict {
+			to = &unsure
+		}
+		*to = append(*to, fmt.Sprintf("%s: %s (%s)", f.Pos, f.Msg, f.Rule))
 	}
 	slices.Sort(lines)
 	for _, l := range slices.Compact(lines) {
 		fmt.Fprintln(stdout, l)
+	}
+	if len(unsure) > 0 {
+		slices.Sort(unsure)
+		fmt.Fprintf(stderr, "pogo: %d more that lint isn't sure about: --strict shows them\n", len(slices.Compact(unsure)))
 	}
 	if len(lines) > 0 {
 		return exitFound

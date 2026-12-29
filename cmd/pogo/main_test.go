@@ -131,6 +131,26 @@ func TestLintCommand(t *testing.T) {
 	}
 	must(0, "lint", "--disable=sleep")
 	must(2, "lint", "--enable=bogus")
+
+	// what lint isn't sure about is only counted, and an ignore comment for it counts as used
+	for _, c := range []struct{ body, more, strict string }{
+		{"go f()", "pogo: 1 more that lint isn't sure about: --strict shows them\n", "nap.go:4:2: goroutine without"},
+		{"//pogo:ignore goctx f ends by itself\n\tgo f()", "", ""},
+	} {
+		if err := os.WriteFile("nap.go", []byte("package main\n\nfunc nap(f func()) {\n\t"+c.body+"\n}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		must(0, "lint")
+		if out.Len() > 0 || errb.String() != c.more {
+			t.Errorf("lint: %s%s", out.String(), errb.String())
+		}
+		for _, strict := range []string{"--strict", "--set=lint.strict=true"} {
+			must(min(1, len(c.strict)), "lint", strict)
+			if !strings.HasPrefix(out.String(), c.strict) || errb.Len() > 0 {
+				t.Errorf("lint %s: %s%s", strict, out.String(), errb.String())
+			}
+		}
+	}
 }
 
 // TestLintIgnore: a //pogo:ignore comment silences its rule on its line and no more, and one that does nothing is a finding.

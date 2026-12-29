@@ -15,6 +15,7 @@ import (
 type Finding struct {
 	Pos       token.Position
 	Rule, Msg string
+	Unsure    bool
 }
 
 // ignoreMark starts the comment `//pogo:ignore <rule>[,<rule>] <why>`, behind the line it is about or above it.
@@ -37,7 +38,7 @@ func Unsilenced(found []Finding, ran []*analysis.Analyzer, fset *token.FileSet, 
 	for f, c := range ignores(files) {
 		pos := fset.Position(c.Pos())
 		warn := func(format string, args ...any) {
-			wrong = append(wrong, Finding{pos, "ignore", fmt.Sprintf(format, args...)})
+			wrong = append(wrong, Finding{Pos: pos, Rule: "ignore", Msg: fmt.Sprintf(format, args...)})
 		}
 		words := strings.Fields(c.Text)
 		if len(words) < 3 {

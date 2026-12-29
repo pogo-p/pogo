@@ -130,7 +130,7 @@ w.RegisterActivity(activities)
 
 ## Lint rules
 
-`pogo lint [--enable=a,b] [--disable=c] [packages]` skips generated files. It compiles dependencies, as `go vet` does,
+`pogo lint [--enable=a,b] [--disable=c] [--strict] [packages]` skips generated files. It compiles dependencies, as `go vet` does,
 so lint code you would build.
 
 | Rule | Flags |
@@ -145,6 +145,15 @@ so lint code you would build.
 
 A function that only func main uses, and not in a `go` statement, counts as main too: `run` in `err := run()`, and what only `run`
 uses. For ctxroot it doesn't once there is a ctx that it could be given.
+
+Two kinds of warnings show only with `--strict`, or `lint.strict: true` in `.pogo.yml`, because the code may be right for a reason that
+lint can't see:
+
+- goctx for a goroutine that may end some other way, such as when its connection is closed. Without `--strict` it warns only of an
+  endless loop that has no way out: no `return`, `break` or `goto`.
+- ctxroot for `context.WithCancel(context.Background())`, and `WithTimeout` or `WithDeadline`: that ctx has an end of its own.
+
+`pogo lint` says how many it left out, and exits 0 when there are no others.
 
 Where a rule is wrong about one line, say so behind it or above it: `//pogo:ignore <rule> <why>`, or several rules with commas between.
 Without a reason it silences nothing, and once the rule has no warning there, `pogo lint` asks you to remove it. Together with another

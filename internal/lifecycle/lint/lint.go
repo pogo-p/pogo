@@ -24,8 +24,8 @@ var CtxRoot = &analysis.Analyzer{
 	Doc:      "context.Background and context.TODO only in main or tests: every other ctx comes from main's",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run: calls(func(p *analysis.Pass, c inspector.Cursor, fn string, in place) {
-		if (fn == "context.Background" || fn == "context.TODO") && in < firstCtx && !cleansUp(p, c) && !measures(p, c) {
-			p.Reportf(c.Node().Pos(), "%s outside func main: take a ctx from the caller, so a stop reaches it", fn)
+		if (fn == "context.Background" || fn == "context.TODO") && in < firstCtx && !cleansUp(p, c) && !argumentOf(p, c, measure) {
+			report(p, c.Node().Pos(), !argumentOf(p, c, ownEnd), fn+" outside func main: take a ctx from the caller, so a stop reaches it")
 		}
 	}),
 }
@@ -71,7 +71,7 @@ var GoCtx = &analysis.Analyzer{
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run: nodes(false, func(p *analysis.Pass, c inspector.Cursor, g *ast.GoStmt) {
 		if !mentionsCtx(p, g.Call) && !shutDown(p, g.Call) && !waitedFor(p, c) {
-			p.Reportf(g.Pos(), "goroutine without a context.Context: pass it one, so a stop reaches it")
+			report(p, g.Pos(), endless(p, g.Call), "goroutine without a context.Context: pass it one, so a stop reaches it")
 		}
 	}),
 }
@@ -92,6 +92,39 @@ func shutDown(p *analysis.Pass, goes *ast.CallExpr) bool {
 		}
 	}
 	return false
+}
+
+// endless: the goroutine certainly comes to a loop that it can't leave; any other may end by what another one does, such as
+// closing its connection.
+func endless(p *analysis.Pass, goes *ast.CallExpr) bool {
+	return contains(bodyOf(p, goes), func(n ast.Node) bool {
+		loop, ok := n.(*ast.ForStmt)
+		return ok && loop.Cond == nil && !contains(loop.Body, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ReturnStmt:
+				return true
+			case *ast.BranchStmt: // `continue outer` leaves too
+				return n.Tok != token.CONTINUE || n.Label != nil
+			}
+			return false
+		})
+	})
+}
+
+// bodyOf is the code that call runs, when it is a literal or a function of the package; else the call itself.
+func bodyOf(p *analysis.Pass, call *ast.CallExpr) ast.Node {
+	fn := typeutil.StaticCallee(p.TypesInfo, call)
+	if fn == nil {
+		return call
+	}
+	for f := range files(p, false) {
+		for _, d := range f.Node().(*ast.File).Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil && p.TypesInfo.Defs[fd.Name] == fn.Origin() {
+				return fd.Body
+			}
+		}
+	}
+	return call
 }
 
 // waitedFor: the function that starts goroutine c waits for its sync.WaitGroup, as if it called the work itself.
@@ -168,6 +201,17 @@ var CtxField = &analysis.Analyzer{
 	}),
 }
 
+// Unsure is the category of a diagnostic about code that may be right for a reason the rule can't see.
+const Unsure = "unsure"
+
+func report(p *analysis.Pass, at token.Pos, sure bool, msg string) {
+	d := analysis.Diagnostic{Pos: at, Message: msg}
+	if !sure {
+		d.Category = Unsure
+	}
+	p.Report(d)
+}
+
 // nodes visits every T in the package's hand-written files, those of tests too if tests is set.
 func nodes[T ast.Node](tests bool, visit func(p *analysis.Pass, c inspector.Cursor, n T)) func(*analysis.Pass) (any, error) {
 	return func(p *analysis.Pass) (any, error) {
@@ -198,12 +242,15 @@ func calls(visit func(p *analysis.Pass, c inspector.Cursor, fn string, in place)
 	}
 }
 
-var measure = regexp.MustCompile(`^\(go\.opentelemetry\.io/otel/metric\.\w+\)\.(Add|Record)$`)
+var (
+	measure = regexp.MustCompile(`^\(go\.opentelemetry\.io/otel/metric\.\w+\)\.(Add|Record)$`) // has nothing to stop
+	ownEnd  = regexp.MustCompile(`^context\.With(Cancel|Timeout|Deadline)(Cause)?$`)           // gives a ctx that ends without the caller's
+)
 
-// measures: c is an argument of an OpenTelemetry metric's Add or Record, which has nothing to stop.
-func measures(p *analysis.Pass, c inspector.Cursor) bool {
+// argumentOf: c is an argument of a call of a function whose full name matches.
+func argumentOf(p *analysis.Pass, c inspector.Cursor, name *regexp.Regexp) bool {
 	call, ok := c.Parent().Node().(*ast.CallExpr)
-	return ok && measure.MatchString(fullName(p, call))
+	return ok && name.MatchString(fullName(p, call))
 }
 
 // cleansUp: c runs in a defer or after a `<-ctx.Done()`, where the caller's ctx may have ended and the work needs one of its own.

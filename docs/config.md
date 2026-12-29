@@ -36,6 +36,7 @@ Every key, with its default. Which one to change when: [tuning](tuning.md).
 | `output.dir` | pogo-out | where traces go |
 | `output.format` | text | or `json` (`--format`) |
 | `lint.enable`, `lint.disable` | all, none | Go analyzers to run or skip, such as `[sleep]` |
+| `lint.strict` | false | show the Go warnings that lint isn't sure about too (`--strict`, [what they are](lifecycle.md#lint-rules)) |
 | `lifecycle` | auto | experimental, for Go programs: model startup and shutdown from `func main`: `auto`, `on` or `off` |
 | `gen.memory` | half of what's free | experimental: MB `pogo gen`'s search may hold before it stops ([when it doesn't finish](lifecycle.md#when-the-search-doesnt-finish)); 0: no limit |
 | `gen.follow` | none | experimental: modules whose code `pogo gen` reads too (`--follow`), such as `[github.com/scmhub/ibapi]` ([look into a library](lifecycle.md#look-into-a-library)) |

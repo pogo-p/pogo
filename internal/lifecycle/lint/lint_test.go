@@ -25,11 +25,31 @@ func TestAnalyzers(t *testing.T) {
 
 // TestMainParts: a function that only main uses counts as main, except for what ends the process.
 func TestMainParts(t *testing.T) {
-	both := &analysis.Analyzer{Name: "both", Doc: "ctxroot and shutdown", Requires: lint.CtxRoot.Requires, Run: func(p *analysis.Pass) (any, error) {
-		if _, err := lint.CtxRoot.Run(p); err != nil {
+	analysistest.Run(t, fixtures, both(lint.CtxRoot, lint.Shutdown), "mainparts")
+}
+
+// TestSure: a goroutine that may end some other way and a ctx with its own end are reported as unsure, and nothing else is.
+func TestSure(t *testing.T) {
+	sure := both(lint.CtxRoot, lint.GoCtx)
+	all := sure.Run
+	sure.Run = func(p *analysis.Pass) (any, error) {
+		q := *p
+		q.Report = func(d analysis.Diagnostic) {
+			if d.Category != lint.Unsure {
+				p.Report(d)
+			}
+		}
+		return all(&q)
+	}
+	analysistest.Run(t, fixtures, sure, "sure")
+}
+
+// both is one analyzer that runs a and b, as a fixture's `// want` comments are for all that it runs.
+func both(a, b *analysis.Analyzer) *analysis.Analyzer {
+	return &analysis.Analyzer{Name: "both", Doc: a.Name + " and " + b.Name, Requires: a.Requires, Run: func(p *analysis.Pass) (any, error) {
+		if _, err := a.Run(p); err != nil {
 			return nil, err
 		}
-		return lint.Shutdown.Run(p)
+		return b.Run(p)
 	}}
-	analysistest.Run(t, fixtures, both, "mainparts")
 }

@@ -24,7 +24,7 @@ var CtxRoot = &analysis.Analyzer{
 	Doc:      "context.Background and context.TODO only in main or tests: every other ctx comes from main's",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run: calls(func(p *analysis.Pass, c inspector.Cursor, fn string, in place) {
-		if (fn == "context.Background" || fn == "context.TODO") && in < firstCtx && !cleansUp(p, c) {
+		if (fn == "context.Background" || fn == "context.TODO") && in < firstCtx && !cleansUp(p, c) && !measures(p, c) {
 			p.Reportf(c.Node().Pos(), "%s outside func main: take a ctx from the caller, so a stop reaches it", fn)
 		}
 	}),
@@ -69,8 +69,8 @@ var GoCtx = &analysis.Analyzer{
 	Name:     "goctx",
 	Doc:      "every go statement passes or captures a context.Context, so the goroutine can be stopped",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
-	Run: nodes(false, func(p *analysis.Pass, g *ast.GoStmt) {
-		if !mentionsCtx(p, g.Call) && !shutDown(p, g.Call) {
+	Run: nodes(false, func(p *analysis.Pass, c inspector.Cursor, g *ast.GoStmt) {
+		if !mentionsCtx(p, g.Call) && !shutDown(p, g.Call) && !waitedFor(p, c) {
 			p.Reportf(g.Pos(), "goroutine without a context.Context: pass it one, so a stop reaches it")
 		}
 	}),
@@ -94,24 +94,72 @@ func shutDown(p *analysis.Pass, goes *ast.CallExpr) bool {
 	return false
 }
 
+// waitedFor: the function that starts goroutine c waits for its sync.WaitGroup, as if it called the work itself.
+func waitedFor(p *analysis.Pass, c inspector.Cursor) bool {
+	starter := innermost(c)
+	for call := range starter.Preorder((*ast.CallExpr)(nil)) {
+		wg := groupOf(p, call.Node(), "Wait")
+		if wg != nil && innermost(call) == starter && contains(c.Node(), func(n ast.Node) bool { return groupOf(p, n, "Done") == wg }) {
+			return true
+		}
+	}
+	return false
+}
+
+// innermost is the function declaration or literal around c.
+func innermost(c inspector.Cursor) inspector.Cursor {
+	for f := range c.Enclosing((*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)) {
+		return f
+	}
+	return c
+}
+
+// groupOf is the sync.WaitGroup variable whose method n calls, nil when n is no such call.
+func groupOf(p *analysis.Pass, n ast.Node, method string) types.Object {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || fullName(p, call) != "(*sync.WaitGroup)."+method {
+		return nil
+	}
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if wg, ok := sel.X.(*ast.Ident); ok {
+			return p.TypesInfo.Uses[wg]
+		}
+	}
+	return nil
+}
+
 var CtxFirst = &analysis.Analyzer{
 	Name:     "ctxfirst",
 	Doc:      "a context.Context parameter comes first",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
-	Run: nodes(true, func(p *analysis.Pass, ft *ast.FuncType) {
+	Run: nodes(true, func(p *analysis.Pass, c inspector.Cursor, ft *ast.FuncType) {
 		for i, fld := range ft.Params.List {
-			if i > 0 && isCtx(p.TypesInfo.TypeOf(fld.Type)) {
+			if i > 0 && isCtx(p.TypesInfo.TypeOf(fld.Type)) && (i > 1 || !ofMethod(p, c, ft)) {
 				p.Reportf(fld.Pos(), "context.Context must be the first parameter")
 			}
 		}
 	}),
 }
 
+// ofMethod: ft may be the type of a method expression, such as (*Client).Get, whose receiver comes before its ctx.
+func ofMethod(p *analysis.Pass, c inspector.Cursor, ft *ast.FuncType) bool {
+	switch c.Parent().Node().(type) {
+	case *ast.FuncDecl, *ast.FuncLit:
+		return false
+	}
+	for m := range types.NewMethodSet(p.TypesInfo.TypeOf(ft.Params.List[0].Type)).Methods() {
+		if params := m.Obj().(*types.Func).Signature().Params(); params.Len() > 0 && isCtx(params.At(0).Type()) {
+			return true
+		}
+	}
+	return false
+}
+
 var CtxField = &analysis.Analyzer{
 	Name:     "ctxfield",
 	Doc:      "no context.Context in struct fields: pass it to each call, so a stop reaches the work in flight",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
-	Run: nodes(true, func(p *analysis.Pass, st *ast.StructType) {
+	Run: nodes(true, func(p *analysis.Pass, _ inspector.Cursor, st *ast.StructType) {
 		for _, fld := range st.Fields.List {
 			if isCtx(p.TypesInfo.TypeOf(fld.Type)) {
 				p.Reportf(fld.Pos(), "context.Context stored in a struct: pass it as the first argument instead")
@@ -121,12 +169,12 @@ var CtxField = &analysis.Analyzer{
 }
 
 // nodes visits every T in the package's hand-written files, those of tests too if tests is set.
-func nodes[T ast.Node](tests bool, visit func(p *analysis.Pass, n T)) func(*analysis.Pass) (any, error) {
+func nodes[T ast.Node](tests bool, visit func(p *analysis.Pass, c inspector.Cursor, n T)) func(*analysis.Pass) (any, error) {
 	return func(p *analysis.Pass) (any, error) {
 		var zero T
 		for f := range files(p, tests) {
 			for c := range f.Preorder(zero) {
-				visit(p, c.Node().(T))
+				visit(p, c, c.Node().(T))
 			}
 		}
 		return nil, nil
@@ -148,6 +196,14 @@ func calls(visit func(p *analysis.Pass, c inspector.Cursor, fn string, in place)
 		}
 		return nil, nil
 	}
+}
+
+var measure = regexp.MustCompile(`^\(go\.opentelemetry\.io/otel/metric\.\w+\)\.(Add|Record)$`)
+
+// measures: c is an argument of an OpenTelemetry metric's Add or Record, which has nothing to stop.
+func measures(p *analysis.Pass, c inspector.Cursor) bool {
+	call, ok := c.Parent().Node().(*ast.CallExpr)
+	return ok && measure.MatchString(fullName(p, call))
 }
 
 // cleansUp: c runs in a defer or after a `<-ctx.Done()`, where the caller's ctx may have ended and the work needs one of its own.

@@ -135,11 +135,11 @@ so lint code you would build.
 
 | Rule | Flags |
 |---|---|
-| ctxroot | `context.Background`/`TODO` outside main and tests, unless it is for cleaning up: in a `defer`, or after `<-ctx.Done()` |
-| goctx | a `go` statement outside tests that neither passes nor captures a `context.Context`, unless it runs an `http.Server` that the package shuts down |
+| ctxroot | `context.Background`/`TODO` outside main and tests, unless it is for cleaning up: in a `defer`, or after `<-ctx.Done()`, or for an OpenTelemetry metric's `Add` or `Record` |
+| goctx | a `go` statement outside tests that neither passes nor captures a `context.Context`, unless it runs an `http.Server` that the package shuts down, or the function that starts it waits for its `sync.WaitGroup` |
 | sleep | `time.Sleep` outside tests (it ignores cancellation) |
 | shutdown | `signal.Notify*` outside main; `os.Exit` or `log.Fatal*` outside func main itself, as they skip every `defer` |
-| ctxfirst | a `context.Context` parameter that isn't first |
+| ctxfirst | a `context.Context` parameter that isn't first, unless it follows the receiver in the type of a method expression, such as `(*Client).Get` |
 | ctxfield | a `context.Context` stored in a struct |
 | replyerr | a reply's error field (`retCode`, `error`, `success`, ...) that is decoded but never read, while its data is |
 
@@ -151,8 +151,8 @@ Without a reason it silences nothing, and once the rule has no warning there, `p
 `//pogo:` comment, it goes on top.
 
 ```go
-//pogo:ignore ctxroot a counter, nothing to stop
-c.Add(context.Background(), 1)
+//pogo:ignore goctx closing the listener ends it
+go s.accept(ln)
 ```
 
 ## Main limits

@@ -18,9 +18,9 @@ func TestAnalyzers(t *testing.T) {
 	for _, a := range lint.Analyzers {
 		analysistest.Run(t, fixtures, a, a.Name)
 	}
-	analysistest.Run(t, fixtures, lint.CtxRoot, "mainok", "cleanup")
+	analysistest.Run(t, fixtures, lint.CtxRoot, "mainok", "cleanup", "metrics")
 	analysistest.Run(t, fixtures, lint.Shutdown, "mainok")
-	analysistest.Run(t, fixtures, lint.GoCtx, "servers", "neverdown")
+	analysistest.Run(t, fixtures, lint.GoCtx, "servers", "neverdown", "waited")
 }
 
 // TestMainParts: a function that only main uses counts as main, except for what ends the process.

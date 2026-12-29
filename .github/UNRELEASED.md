@@ -19,5 +19,7 @@ such as an install script, has none.
   `err := run()`.
 - `pogo lint`: no longer warns about `context.Background` for cleaning up: in a `defer`, or after `<-ctx.Done()`.
 - `pogo lint`: no longer warns about a goroutine without a ctx in a test, or one that runs an `http.Server` with a `Shutdown` or `Close`.
+- `pogo lint`: no longer warns about `context.Background` for an OpenTelemetry metric, a goroutine whose `sync.WaitGroup` the function
+  waits for, or the receiver before the ctx in the type of a method expression such as `(*Client).Get`.
 
 ## Docs

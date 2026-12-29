@@ -122,6 +122,7 @@ func (o *hope) ends() bool {
 
 // rest is what the ways round a loop, and out of it, go by.
 type rest struct {
+	of   *round    // the loop
 	stop bool      // whether another goroutine or the signal said to stop
 	ask  *ssa.Call // of what is outside, if it doesn't look whether to stop first each round
 }
@@ -129,12 +130,12 @@ type rest struct {
 func (s *sames) restsOn(r *round) (on rest) {
 	looks := map[*ssa.BasicBlock]bool{}
 	for _, b := range r.outs {
-		var x rest
+		x := rest{of: r}
 		s.follow(cond(b), &x, map[any]bool{})
 		on.stop, looks[b] = on.stop || x.stop, x.stop && x.ask == nil
 		on.ask = cmp.Or(on.ask, x.ask)
 	}
-	again, by := false, rest{} // without a look
+	again, by := false, rest{of: r} // without a look
 	seen, todo := map[*ssa.BasicBlock]bool{}, []*ssa.BasicBlock{r.head}
 	for ; len(todo) > 0; todo = todo[1:] {
 		b := todo[0]
@@ -174,13 +175,16 @@ func (s *sames) follow(v ssa.Value, on *rest, seen map[any]bool) {
 		}
 		pkg, name := called(&x.Call)
 		pkg = strings.TrimPrefix(pkg, libPath)
-		if pkg == "context" || (pkg == "sync/atomic" || pkg == "atomic") && strings.HasPrefix(name, "Load") {
+		if pkg == "context" || (pkg == "sync/atomic" || pkg == "atomic" || pkg == "sync") && (strings.HasPrefix(name, "Load") || strings.HasPrefix(name, "CompareAndSwap")) {
 			on.stop = true
 			return
 		}
+		if builtin(&x.Call) == "len" {
+			s.inMap(x.Call.Args[0], on, seen)
+		}
 		fs := s.n.c.of(x).fns
 		if len(fs) > 0 && isLib(fs[0]) { // only what it is given, and whether it asks outside, matter
-			var in rest
+			in := rest{of: on.of}
 			if pkg != "errors" {
 				s.follow(x.Call.Value, &in, seen)
 				s.into(fs, &in, seen)
@@ -204,15 +208,14 @@ func (s *sames) follow(v ssa.Value, on *rest, seen map[any]bool) {
 			return
 		case token.MUL:
 			if k := s.n.pointsTo(x.X); k != nil {
-				for _, w := range s.writes[s.n.root(k)] {
-					on.stop = on.stop || s.others[w.Parent()]
-					if st, ok := w.(*ssa.Store); ok {
-						s.follow(st.Val, on, seen)
-					}
-				}
+				s.told(k, on.of.own(x.X), on, seen)
 			}
 		default:
 		}
+	case *ssa.Lookup:
+		s.inMap(x.X, on, seen)
+	case *ssa.Range:
+		s.inMap(x.X, on, seen)
 	case *ssa.Phi: // and by what one of its values is chosen
 		for _, p := range x.Block().Preds {
 			for _, d := range s.n.flow[x.Parent()].deps[p.Index] {
@@ -226,6 +229,52 @@ func (s *sames) follow(v ssa.Value, on *rest, seen map[any]bool) {
 		for _, o := range i.Operands(nil) {
 			s.follow(*o, on, seen)
 		}
+	}
+}
+
+// told adds what is written to k, which another goroutine may do to say stop. It is read from the object own, if not nil: what
+// is written to another one, or before the loop, says nothing.
+func (s *sames) told(k any, own *ssa.Alloc, on *rest, seen map[any]bool) {
+	for _, w := range s.writes[s.n.root(k)] {
+		st, _ := w.(*ssa.Store)
+		before := false
+		if own != nil && st != nil {
+			switch to := base(st.Addr).(type) {
+			case *ssa.Alloc, *ssa.Global:
+				if to != ssa.Value(own) {
+					continue
+				}
+				before = !on.of.in[w.Block()]
+			}
+		}
+		on.stop = on.stop || !before && s.beside(w.Parent(), on.of.head.Parent())
+		if st != nil {
+			s.follow(st.Val, on, seen)
+		}
+	}
+}
+
+// own is the object that the address a is in, if r's function made it before r.
+func (r *round) own(a ssa.Value) *ssa.Alloc {
+	f := r.head.Parent()
+	a = base(a)
+	if v, ok := a.(*ssa.FreeVar); ok && v.Parent().Parent() == f {
+		for ins := range instrs(f) { // only a closure called right there has it from this call of f
+			if m, ok := ins.(*ssa.MakeClosure); ok && m.Fn == v.Parent() && direct(m) {
+				a = m.Bindings[slices.Index(v.Parent().FreeVars, v)]
+			}
+		}
+	}
+	if o, ok := a.(*ssa.Alloc); ok && o.Parent() == f && !r.in[o.Block()] {
+		return o
+	}
+	return nil
+}
+
+// inMap is told for what is in m, if that is a map.
+func (s *sames) inMap(m ssa.Value, on *rest, seen map[any]bool) {
+	if k := s.dict(m); k != nil {
+		s.told(k, nil, on, seen)
 	}
 }
 
@@ -612,7 +661,7 @@ func (o *hope) call(c *ssa.Call, j int, t test) bool {
 	if is, ok := o.s.inTheEnd(c, o.h); ok {
 		return is == t.want
 	}
-	if o.sure || o.s.same(c, o.h, map[ssa.Value]bool{}) {
+	if o.sure || o.same(c) {
 		return false
 	}
 	o.ask = cmp.Or(o.ask, c)
@@ -667,6 +716,18 @@ func (t test) poor(of types.Type) bool {
 
 // given: what p's function is called with may be as t says.
 func (o *hope) given(p *ssa.Parameter, t test) bool {
+	return o.passed(p, func(a ssa.Value) bool { return o.may(a, t) })
+}
+
+// same: v is the same each round, also when the loop comes to it by calls.
+func (o *hope) same(v ssa.Value) bool {
+	h := *o.h
+	h.news = func(p *ssa.Parameter) bool { return o.passed(p, func(a ssa.Value) bool { return !o.same(a) }) }
+	return o.s.same(v, &h, map[ssa.Value]bool{})
+}
+
+// passed: is holds, where the call is, for what p's function is called with. False if that isn't known.
+func (o *hope) passed(p *ssa.Parameter, is func(ssa.Value) bool) bool {
 	by := o.by
 	if by == nil || by.c == nil || by.f != p.Parent() {
 		return false
@@ -681,7 +742,7 @@ func (o *hope) given(p *ssa.Parameter, t test) bool {
 	}
 	defer func() { o.by = by }()
 	o.by = by.up
-	return o.may(args[i], t)
+	return is(args[i])
 }
 
 func isError(t types.Type) bool { return types.Identical(t, types.Universe.Lookup("error").Type()) }

@@ -22,7 +22,8 @@ type sames struct {
 type here struct {
 	f    *ssa.Function
 	in   map[*ssa.BasicBlock]bool
-	runs map[*ssa.Function]bool // called from there
+	runs map[*ssa.Function]bool    // called from there
+	news func(*ssa.Parameter) bool // whether it is given something else each round; nil: none is
 }
 
 // anywhere: what is written at all may change.
@@ -67,11 +68,43 @@ func (n *needs) findSames() {
 			v, h := cond(b), s.here(f, in)
 			is, ok := s.inTheEnd(v, h)
 			if ok && in[b.Succs[0]] != in[b.Succs[1]] && is == in[b.Succs[0]] || s.same(v, h, map[ssa.Value]bool{}) {
-				fl.still[b.Index], fl.steady[v] = true, true
+				s.steady(b, map[ssa.Instruction]bool{})
 			}
 		}
 		s.findSpins(f)
 	}
+}
+
+// steady marks what the end of b, that goes the same way each time, is computed from, also in the program's functions called
+// for it.
+func (s *sames) steady(b *ssa.BasicBlock, seen map[ssa.Instruction]bool) {
+	fl := s.n.flow[b.Parent()]
+	fl.still[b.Index] = len(b.Succs) == 2
+	var mark func(i ssa.Instruction)
+	mark = func(i ssa.Instruction) {
+		if seen[i] {
+			return
+		}
+		seen[i] = true
+		if v, ok := i.(ssa.Value); ok {
+			fl.steady[v] = true
+		}
+		if c, ok := i.(*ssa.Call); ok {
+			for _, f := range s.n.c.of(c).fns {
+				if !isLib(f) { // those are called for much else
+					for _, b := range f.Blocks {
+						s.steady(b, seen)
+					}
+				}
+			}
+		}
+		for _, o := range i.Operands(nil) {
+			if x, ok := (*o).(ssa.Instruction); ok {
+				mark(x)
+			}
+		}
+	}
+	mark(b.Instrs[len(b.Instrs)-1])
 }
 
 func (s *sames) here(f *ssa.Function, in map[*ssa.BasicBlock]bool) *here {
@@ -145,9 +178,12 @@ func (s *sames) changes(k any, h *here) bool {
 	}
 	return slices.ContainsFunc(s.writes[s.n.root(k)], func(w ssa.Instruction) bool {
 		f := w.Parent()
-		return h.anywhere() && f.Name() != "init" || h.in[w.Block()] || h.runs[f] || s.others[f] || s.others[h.f] && f != h.f
+		return h.anywhere() && f.Name() != "init" || h.in[w.Block()] || h.runs[f] || s.beside(f, h.f)
 	})
 }
+
+// beside: another goroutine may run f while one runs g; main may be either.
+func (s *sames) beside(f, g *ssa.Function) bool { return s.others[f] || s.others[g] && f != g }
 
 // changed: something in the value of type t at k changes.
 func (s *sames) changed(t types.Type, k any, h *here) bool {
@@ -163,8 +199,8 @@ func (s *sames) changed(t types.Type, k any, h *here) bool {
 func (s *sames) same(v ssa.Value, h *here, seen map[ssa.Value]bool) bool {
 	i, ok := v.(ssa.Instruction)
 	if !ok {
-		_, param := v.(*ssa.Parameter)
-		return !param || !h.anywhere()
+		p, param := v.(*ssa.Parameter)
+		return !param || !h.anywhere() && (h.news == nil || !h.news(p))
 	}
 	if !h.anywhere() && i.Parent() == h.f && !h.in[i.Block()] {
 		return true
@@ -226,6 +262,11 @@ func (s *sames) decided(b *ssa.BasicBlock, h *here, seen map[ssa.Value]bool) boo
 func (s *sames) answers(f *ssa.Function, h *here, seen map[ssa.Value]bool) bool {
 	if len(f.Blocks) == 0 || len(s.n.flow[f].rounds) > 0 {
 		return false
+	}
+	if h.news != nil { // that is of the calls the loop comes by, not of this one
+		again := *h
+		again.news = nil
+		h = &again
 	}
 	for _, b := range f.Blocks {
 		r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)

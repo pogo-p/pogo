@@ -300,11 +300,15 @@ func (n *needs) findGifts() bool {
 func (n *needs) passing(i ssa.CallInstruction, root func(any) any, made map[ssa.Value][]gift, homes map[any][]*ssa.Package) *passing {
 	p, cc := &passing{i: i}, i.Common()
 	look := func(k any) { p.from = union(p.from, root(k)) }
+	holds := func(a ssa.Value) bool { // nil doesn't, and all of them have one key
+		_, none := a.(*ssa.Const)
+		return !none && n.holds1(a.Type())
+	}
 	for j, a := range cc.Args {
 		for _, v := range elems(a) {
 			p.new = append(p.new, made[v]...)
 		}
-		if n.holds1(a.Type()) {
+		if holds(a) {
 			look(n.key(a))
 			n.within(a.Type(), 0, look)
 		}
@@ -329,7 +333,7 @@ func (n *needs) passing(i ssa.CallInstruction, root func(any) any, made map[ssa.
 	}
 	f, returned := cc.StaticCallee(), len(p.to) > 0
 	for _, a := range cc.Args {
-		if _, list := a.(*ssa.Slice); !list && len(made[a]) == 0 && n.holds1(a.Type()) {
+		if _, list := a.(*ssa.Slice); !list && len(made[a]) == 0 && holds(a) {
 			p.to = append(p.to, root(n.key(a)))
 		}
 	}

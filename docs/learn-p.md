@@ -135,36 +135,19 @@ directory above lists, or else the `.p` files in the same directory.
 
 ### VS Code
 
-Add a task that runs pogo. Put this in `.vscode/tasks.json`:
+[Install pogo](install.md), then the extension **[P (pogo)](https://marketplace.visualstudio.com/items?itemName=pogo-p.pogo-lsp)**:
+search for `pogo` under Extensions, or run
 
-```json
-{
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "label": "pogo check",
-      "type": "shell",
-      "command": "pogo",
-      "args": ["check", "-x", "${fileDirname}"],
-      "group": { "kind": "build", "isDefault": true },
-      "problemMatcher": {
-        "owner": "pogo",
-        "fileLocation": "absolute",
-        "pattern": {
-          "regexp": "^(?:pogo: |BUG +\\S+ )?(.+?\\.p):(\\d+):(\\d+): (?:(warning): )?(.*)$",
-          "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
-        }
-      }
-    }
-  ]
-}
+```sh
+code --install-extension pogo-p.pogo-lsp
 ```
 
-`Ctrl+Shift+B` (`Cmd+Shift+B` on a Mac) then checks the directory of the open file. Mistakes, warnings and bugs are underlined in
-the code and listed under Problems.
+It starts `pogo lsp`, colours the code, and puts two buttons above each test: *Check* tries many random orders, *Check every order*
+tries them all. Mistakes, warnings and bugs are underlined in the code and listed under Problems.
 
-**Don't install the `p-language` extension from Open VSX**, which VSCodium and some other builds of VS Code use: in December 2026 it
-was a copy uploaded by somebody else, with a Windows program added that P's authors never shipped.
+VSCodium, Code - OSS and some other builds of VS Code install from Open VSX, which doesn't have this extension:
+[build it](https://github.com/pogo-p/pogo-lsp#working-on-the-vs-code-extension) for those. **Don't install the `p-language` extension
+from Open VSX**: in December 2026 it was a copy uploaded by somebody else, with a Windows program added that P's authors never shipped.
 
 ## Next
 

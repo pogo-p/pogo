@@ -257,14 +257,30 @@ func (c *completer) moduleParts() {
 	}
 }
 
-// operands completes a value.
-func (c *completer) operands(m *MachineDecl, pos Pos) {
-	begin := c.f.begin(c.i)
-	proof := c.inProof()
-	for j := c.i - 1; proof && j > begin; j-- { // quantified variables and a pure function's parameters
-		if c.f.text(j+1) == ":" && c.f.text(j-1) != "invariant" {
+// bound completes the quantified variables and the pure function's parameters whose scope the cursor is in.
+func (c *completer) bound() {
+	depth, ended := 0, false // a comma or the next invariant ends the quantifiers before it, up to the ( around them
+	for j, begin := c.i-1, c.f.begin(c.i); j > begin; j-- {
+		switch w := c.f.text(j); {
+		case w == ")" || w == "]":
+			depth++
+		case (w == "(" || w == "[") && depth > 0:
+			depth--
+		case w == "(" || w == "[":
+			ended = false
+		case depth == 0 && (w == "," || w == "invariant"):
+			ended = true
+		case depth == 1 && !ended && c.f.text(j+1) == ":": // in the list before the body that the cursor is in
 			c.symbols(c.a.sites[c.f.toks[j].pos])
 		}
+	}
+}
+
+// operands completes a value.
+func (c *completer) operands(m *MachineDecl, pos Pos) {
+	proof := c.inProof()
+	if proof {
+		c.bound()
 	}
 	c.symbols(c.a.locals(pos)...)
 	c.members(m, KindVariable, KindFunction)

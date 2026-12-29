@@ -41,6 +41,156 @@ func main() {
 }
 `
 
+const toldProgram = `package main
+
+import ("context"; "os"; "os/signal"; "sync"; "syscall")
+
+type conf struct { stop bool; n int; next *conf }
+
+var mu sync.Mutex
+var kept = &conf{}
+var one conf
+var all = map[string]conf{}
+var up = make(chan int)
+
+func ask(n int) bool { _, err := os.Stat("x"); return err == nil && n > 0 }
+func get() conf { mu.Lock(); defer mu.Unlock(); return all["x"] }
+func (c conf) over() bool { return c.stop }
+
+func work(c conf) {
+	BEFORE
+	for {
+		LOOP
+	}
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	defer stop()
+	done := make(chan int)
+	go func() { work(conf{n: len(os.Args)}); close(done) }()
+	<-ctx.Done()
+	mu.Lock()
+	TELL
+	mu.Unlock()
+	<-done
+}
+`
+
+// TestToldByMain: it is main that tells a goroutine's loop to stop, and what is outside may keep that from looking.
+func TestToldByMain(t *testing.T) {
+	const fails, look = `if os.Chdir("x") != nil { continue }; `, "mu.Lock(); s := kept.stop; mu.Unlock(); if s { return }"
+	for _, tc := range []struct{ name, want, loop, tell string }{
+		{"in a field, never looked at", Possible, fails + look, "kept.stop = true"},
+		{"in a new object, never looked at", Possible, fails + look, "kept = &conf{stop: true}"},
+		{"looked at each round", Proven, look + "; " + fails, "kept.stop = true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			expect(t, solve(t, program(t, strings.NewReplacer("BEFORE", "", "LOOP", tc.loop, "TELL", tc.tell).Replace(toldProgram))), tc.want)
+		})
+	}
+}
+
+// TestToldBy: another goroutine tells main's loop to stop, by everything that can hold the word.
+func TestToldBy(t *testing.T) {
+	for _, tc := range []struct{ name, is, tell, look string }{
+		{"a variable", "over := false", "over = true", "mu.Lock(); s := over; mu.Unlock(); if s { return }"},
+		{"a list", "list := make([]bool, 3)", "list[1] = true", "mu.Lock(); s := list[1]; mu.Unlock(); if s { return }"},
+		{"what a map has", "in := map[string]bool{}", `in["x"] = true`, `mu.Lock(); s := in["x"]; mu.Unlock(); if s { return }`},
+		{"how much a map has", "in := map[string]bool{}", `in["x"] = true`, "mu.Lock(); s := len(in) > 0; mu.Unlock(); if s { return }"},
+		{"going over a map", "in := map[string]bool{}", `in["x"] = true`, "mu.Lock(); s := false; for range in { s = true }; mu.Unlock(); if s { return }"},
+		{"a sync.Map", "var box sync.Map", `box.Store("x", 1)`, `if _, s := box.Load("x"); s { return }`},
+		{"a flag that is changed", "var over atomic.Int32", "over.Store(1)", "if over.CompareAndSwap(1, 2) { return }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			main := strings.NewReplacer("IS", tc.is, "TELL", tc.tell, "LOOK", tc.look).Replace(toldByProgram)
+			expect(t, solve(t, program(t, importing(main, "sync/atomic"))), Possible)
+		})
+	}
+}
+
+// TestOwnObject: what another goroutine writes says stop only if the loop may read it: not in another object, nor before the loop.
+func TestOwnObject(t *testing.T) {
+	const asks, fails = "if ask(c.n) { return }", `if os.Chdir("x") != nil { continue }; `
+	for _, tc := range []struct{ name, want, before, loop, tell string }{
+		{"another has one too", Proven, "", asks, "d := conf{n: 5}; one = d"},
+		{"read by a closure", Proven, "at := func() bool { return ask(c.n) }", "if at() { return }", "d := conf{n: 5}; one = d"},
+		{"it is shared", Possible, "kept = &c; close(up)", fails + "mu.Lock(); s := c.stop; mu.Unlock(); if s { return }", "<-up; kept.stop = true"},
+		{"it is shared and read by a closure", Possible, "kept = &c; close(up); at := func() bool { mu.Lock(); defer mu.Unlock(); return c.stop }",
+			fails + "if at() { return }", "<-up; kept.stop = true"},
+		{"filled each round", Possible, "", fails + "mu.Lock(); c = one; mu.Unlock(); if c.stop { return }", "one = conf{stop: true}"},
+		{"filled each round from a map", Possible, "", fails + `mu.Lock(); c = all["x"]; mu.Unlock(); if c.stop { return }`, `all["x"] = conf{stop: true}`},
+		{"made each round", Possible, "", fails + "mu.Lock(); d := one; mu.Unlock(); if d.stop { return }", "d := conf{stop: true}; one = d"},
+		{"made each round by a method", Possible, "", fails + "if get().over() { return }", `all["x"] = conf{stop: true}`},
+		{"it holds a pointer", Possible, "c.next = kept", fails + "mu.Lock(); s := c.next.stop; mu.Unlock(); if s { return }", "kept.stop = true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			main := strings.NewReplacer("BEFORE", tc.before, "LOOP", tc.loop, "TELL", tc.tell).Replace(toldProgram)
+			expect(t, solve(t, program(t, main)), tc.want)
+		})
+	}
+}
+
+// TestSameAnswer: what a loop asks a helper is the same each round, and so is the answer, or it is another each round.
+func TestSameAnswer(t *testing.T) {
+	const same, next = "for { if %s { return } }", "for ; ; day = day.AddDate(0, 0, 1) { if %s { return } }"
+	for _, tc := range []struct{ name, want, loop, asks string }{
+		{"asked in the loop", Bug, same, "day.Weekday() != time.Saturday"},
+		{"asked by a helper", Bug, same, "one(day)"},
+		{"by a helper that asks twice", Bug, same, "both(day)"},
+		{"by a helper's helper", Bug, same, "far(day)"},
+		{"by a closure", Bug, "is := func(d time.Time) bool { return d.Weekday() != time.Saturday }; " + same, "is(day)"},
+		{"another in the loop", Proven, next, "day.Weekday() != time.Saturday"},
+		{"another by a helper", Proven, next, "one(day)"},
+		{"another by a helper that asks twice", Proven, next, "both(day)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v := solve(t, program(t, strings.Replace(sameProgram, "LOOP", strings.Replace(tc.loop, "%s", tc.asks, 1), 1)))
+			expect(t, v, tc.want)
+			expectTook(t, v, "ends: the loop in small.search", tc.want == Proven) // and so it isn't in the model
+		})
+	}
+}
+
+const sameProgram = `package main
+
+import ("context"; "os/signal"; "syscall"; "time")
+
+func one(d time.Time) bool { return d.Weekday() != time.Saturday }
+func both(d time.Time) bool { return d.Weekday() != time.Saturday && d.Weekday() != time.Sunday }
+func far(d time.Time) bool { if one(d) { return true }; return false }
+
+func search(day time.Time) { LOOP }
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	defer stop()
+	search(time.Now())
+	<-ctx.Done()
+}
+`
+
+const toldByProgram = `package main
+
+import ("context"; "os"; "os/signal"; "sync"; "syscall")
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	defer stop()
+	var mu sync.Mutex
+	IS
+	go func() { <-ctx.Done(); mu.Lock(); TELL; mu.Unlock() }()
+	for {
+		if os.Chdir("x") != nil { continue }
+		LOOK
+	}
+}
+`
+
 // TestSkips: a loop looks whether to stop, or what is outside keeps it from that, round after round.
 func TestSkips(t *testing.T) {
 	for _, look := range []struct{ name, does string }{

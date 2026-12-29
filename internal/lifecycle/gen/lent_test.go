@@ -64,7 +64,32 @@ func Fill(*sync.Pool)       {}
 type Worker struct{}
 
 func (Worker) Do(chan int) {}
+
+type Option func()
+
+type Hub struct { fs []func() }
+
+func (*Hub) Add(func(), ...Option) {}
+func (*Hub) Run(...Option)         {}
+
+type DB struct{}
+
+func (*DB) Exec(string, ...any) {}
 `}
+
+// TestNoArguments: two libraries that are both given nil share nothing: one has no function that the other was given.
+func TestNoArguments(t *testing.T) {
+	for _, tc := range []struct{ name, want, call string }{
+		{"another library's object", Proven, `new(lib.DB).Exec("")`},
+		{"the one that has it", Possible, "hub.Run()"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			body := "late, hub := false, new(lib.Hub); hub.Add(func() { if late { select {} } }); <-ctx.Done(); late = true; " + tc.call
+			expect(t, solve(t, program(t, strings.Replace(lentProgram, "BODY", body, 1), lentLib)), tc.want)
+		})
+	}
+}
 
 // TestLent: a library does what it likes with a channel it has. waits: the verdict says that a wait for it was taken to end.
 func TestLent(t *testing.T) {

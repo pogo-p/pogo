@@ -6,6 +6,29 @@
 `.pogo.yml`. Until then we try to keep it as stable as possible, and list here what does change. Experimental features aren't
 part of this.
 
+## 0.1.1
+
+### Features
+
+- A VS Code extension, [P (pogo)](https://marketplace.visualstudio.com/items?itemName=pogo-p.pogo-lsp): errors while you type, go to
+  definition, completion, colours, and buttons that check a test.
+
+### Bug fixes
+
+- Two number conversions that GitHub's code scanning warned about are gone. Nothing that pogo does changes.
+- Completion in the editor offers the variable of a `forall` or an `exists` only where it can be used, not after its scope ends.
+- `pogo gen` no longer proves that a program ends when an error can keep a loop from ever looking whether to stop, and the word to stop comes from
+  `main`, or is in a map, a `sync.Map` or a `CompareAndSwap`.
+- `pogo gen` reports a loop that asks a function the same question each round and may get the same answer for ever. It proved such a program before.
+- `pogo gen` no longer takes a function given to one library for one that every library may call: fewer wrong "possible" verdicts, smaller models.
+- `pogo gen` sees that a loop ends when it asks a function about something else each round, such as the next day: smaller models.
+- `pogo gen` no longer says "possible" for a loop that only reads its own copy of a struct, when another goroutine fills in a copy of its own.
+- `pogo gen` with more than one worker looks at the other goroutines sooner when `main` may have a bug: more is done in the same time.
+
+### Docs
+
+- The README gives pogo's size as ~25 MB, not 28 MB.
+
 ## 0.1.0
 
 First release: [P](https://p-org.github.io/P/) without .NET, Java or `.pproj`, in one Go binary with cvc5 bundled.

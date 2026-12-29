@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,25 +27,10 @@ func example(t *testing.T, name string) string {
 	return src.String()
 }
 
-// TestDocsEditorTask: the VS Code task in docs/learn-p.md finds the place and the message in what pogo prints.
-func TestDocsEditorTask(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/learn-p.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, rest, _ := strings.Cut(string(doc), "```json\n")
-	text, _, _ := strings.Cut(rest, "```")
-	var file struct {
-		Tasks []struct {
-			Args           []string
-			ProblemMatcher struct{ Pattern struct{ Regexp string } }
-		}
-	}
-	if err := json.Unmarshal([]byte(text), &file); err != nil || len(file.Tasks) != 1 {
-		t.Fatalf("%d tasks: %v", len(file.Tasks), err)
-	}
-	task := file.Tasks[0]
-	re := regexp.MustCompile("(?m)" + task.ProblemMatcher.Pattern.Regexp)
+// TestEditorPattern: the VS Code extension finds the place and the message in what pogo prints.
+func TestEditorPattern(t *testing.T) {
+	// the problem matcher in pogo-lsp's vscode/package.json
+	re := regexp.MustCompile(`(?m)^(?:pogo: |BUG +\S+ )?(.+?\.p):(\d+):(\d+): (?:(warning): )?(.*)$`)
 	const handler = "machine Main { start state S { entry { send new M(), eGo; } } }\nmachine M { start state S { "
 	for _, c := range []struct {
 		name, src string
@@ -58,10 +42,8 @@ func TestDocsEditorTask(t *testing.T) {
 	} {
 		src := filepath.Join(t.TempDir(), "with space", "a.p")
 		write(t, src, c.src)
-		args := slices.Clone(task.Args)
-		args[len(args)-1] = filepath.Dir(src) // ${fileDirname}
 		var out strings.Builder
-		run(t.Context(), args, &out, &out)
+		run(t.Context(), []string{"check", "-x", filepath.Dir(src)}, &out, &out)
 		var got []string
 		for _, m := range re.FindAllStringSubmatch(out.String(), -1) {
 			got = append(got, strings.Join(m[1:], ":"))

@@ -86,6 +86,7 @@ type Part struct {
 	joined int      // how many sites were joined in the last search
 	exits  bool     // its goroutine, or one it starts, may end the process
 	stop   func()   // its search is not needed
+	ready  func()   // main's part: it won't bring back more, so the others can start
 	maybe  *finding // a bug that needs some goroutine to have ended, before that was joined to find out
 	redo   bool     // start again with what main's part brought back
 	relies bool     // its goroutines may need the end of one left out to end themselves, or main went on by one without them
@@ -411,6 +412,7 @@ func (s *solver) all(ctx context.Context) (again bool, err error) {
 		head, begun = context.WithTimeout(ctx, s.l.Time/4)
 	}
 	defer begun()
+	main.ready = begun
 	var g errgroup.Group
 	g.SetLimit(s.l.Workers)
 	parts := map[*Part]context.Context{}
@@ -847,6 +849,9 @@ func (s *solver) solve(ctx context.Context, t *Part) (again bool, err error) {
 			}
 			s.log("  kept %s", strings.Join(t.Kept, "\n  kept "))
 			continue
+		}
+		if t.ready != nil { // Joins looks at all states, and the others often find a site to join before
+			t.ready()
 		}
 		// it is none if one left out may come between
 		all, err := parse(string(o.model.P)) // o may be of a replay

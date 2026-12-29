@@ -126,15 +126,21 @@ func TestLintCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	must(1, "lint")
-	if !strings.HasPrefix(out.String(), "nap.go:5:14: time.Sleep ignores ctx") {
-		t.Fatalf("lint: %s", out.String())
+	if want := `nap.go:5:14: warning: time.Sleep ignores ctx (sleep)
+    5 | func nap() { time.Sleep(1) }
+      |              ^
+  why: a shutdown waits until it is over
+  fix: wait for ctx.Done() or a time.Timer in a select
+
+`; out.String() != want {
+		t.Fatalf("lint:\n%swant:\n%s", out.String(), want)
 	}
 	must(0, "lint", "--disable=sleep")
 	must(2, "lint", "--enable=bogus")
 
 	// what lint isn't sure about is only counted, and an ignore comment for it counts as used
 	for _, c := range []struct{ body, more, strict string }{
-		{"go f()", "pogo: 1 more that lint isn't sure about: --strict shows them\n", "nap.go:4:2: goroutine without"},
+		{"go f()", "pogo: 1 more that lint isn't sure about: --strict shows them\n", "nap.go:4:2: warning: goroutine without"},
 		{"//pogo:ignore goctx f ends by itself\n\tgo f()", "", ""},
 	} {
 		if err := os.WriteFile("nap.go", []byte("package main\n\nfunc nap(f func()) {\n\t"+c.body+"\n}\n"), 0o600); err != nil {
@@ -156,8 +162,8 @@ func TestLintCommand(t *testing.T) {
 // TestLintIgnore: a //pogo:ignore comment silences its rule on its line and no more, and one that does nothing is a finding.
 func TestLintIgnore(t *testing.T) {
 	t.Chdir(t.TempDir())
-	const slept, left = "time.Sleep ignores ctx: select on ctx.Done() and a time.Timer (sleep)", "sleep has nothing to say here: remove the comment (ignore)"
-	const form = "write //pogo:ignore <rule> <why>: which rule to silence, and why it is wrong here (ignore)"
+	const slept, left = "time.Sleep ignores ctx (sleep)", "sleep has nothing to warn of here (ignore)"
+	const form = "this silences nothing without a rule and a reason (ignore)"
 	for _, c := range []struct {
 		body string // from line 6 on
 		args []string
@@ -171,9 +177,9 @@ func TestLintIgnore(t *testing.T) {
 		{body: "time.Sleep(1) //pogo:ignore sleep one\ntime.Sleep(2)", want: []string{"7:1: " + slept}},
 		{body: "//pogo:ignore sleep\ntime.Sleep(1)", want: []string{"6:1: " + form, "7:1: " + slept}},
 		{body: "//pogo:ignore", want: []string{"6:1: " + form}},
-		{body: "//pogo:ignore nap a pause", want: []string{`6:1: no rule is called "nap": pogo lint --help lists them (ignore)`}},
+		{body: "//pogo:ignore nap a pause", want: []string{`6:1: no rule is called "nap" (ignore)`}},
 		{body: "//pogo:ignore sleep a pause", want: []string{"6:1: " + left}},
-		{body: "//pogo:ignore goctx another rule\ntime.Sleep(1)", want: []string{"6:1: goctx has nothing to say here: remove the comment (ignore)", "7:1: " + slept}},
+		{body: "//pogo:ignore goctx another rule\ntime.Sleep(1)", want: []string{"6:1: goctx has nothing to warn of here (ignore)", "7:1: " + slept}},
 		{body: "//pogo:ignore sleep it didn't run\ntime.Sleep(1)", args: []string{"--disable=sleep"}},
 		{body: "//pogo:ignored is another word\ntime.Sleep(1)", want: []string{"7:1: " + slept}},
 	} {
@@ -185,13 +191,16 @@ func TestLintIgnore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		var out, errb, want strings.Builder
-		for _, w := range c.want {
-			want.WriteString("nap.go:" + w + "\n")
-		}
+		var out, errb strings.Builder
 		code := run(t.Context(), append([]string{"lint"}, c.args...), &out, &errb)
-		if out.String() != want.String() || (code != 0) != (len(c.want) > 0) || errb.Len() > 0 {
-			t.Errorf("%s\nexit %d\n%s%swant\n%s", c.body, code, out.String(), errb.String(), want.String())
+		var got []string // each warning's first line
+		for l := range strings.Lines(out.String()) {
+			if at, msg, ok := strings.Cut(strings.TrimSpace(l), " warning: "); ok {
+				got = append(got, strings.TrimPrefix(at, "nap.go:")+" "+msg)
+			}
+		}
+		if !slices.Equal(got, c.want) || (code != 0) != (len(c.want) > 0) || errb.Len() > 0 {
+			t.Errorf("%s\nexit %d\n%s%swant %q", c.body, code, out.String(), errb.String(), c.want)
 		}
 	}
 }

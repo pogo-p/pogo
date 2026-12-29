@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/checker"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/pogo-p/pogo/internal/config"
 	"github.com/pogo-p/pogo/internal/lifecycle/lint"
+	"github.com/pogo-p/pogo/internal/p"
 )
 
 // lintCmd lints P files (.p arguments, or directories of them), else runs the lifecycle analyzers over Go packages;
@@ -87,28 +90,40 @@ func lintCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	for _, p := range pkgs {
 		files = append(files, p.Syntax...)
 	}
+	found = lint.Unsilenced(found, analyzers, fset, files)
+	slices.SortFunc(found, func(a, b lint.Finding) int {
+		return cmp.Or(strings.Compare(a.Pos.Filename, b.Pos.Filename), a.Pos.Offset-b.Pos.Offset, strings.Compare(a.Rule, b.Rule))
+	})
+	found = slices.Compact(found)
 	wd, _ := os.Getwd()
-	var lines, unsure []string
-	for _, f := range lint.Unsilenced(found, analyzers, fset, files) {
-		f.Pos.Filename = relTo(wd, f.Pos.Filename)
-		to := &lines
+	unsure := 0
+	for _, f := range found {
 		if f.Unsure && !cfg.Lint.Strict {
-			to = &unsure
+			unsure++
+			continue
 		}
-		*to = append(*to, fmt.Sprintf("%s: %s (%s)", f.Pos, f.Msg, f.Rule))
+		fmt.Fprintln(stdout, shown(f, wd))
 	}
-	slices.Sort(lines)
-	for _, l := range slices.Compact(lines) {
-		fmt.Fprintln(stdout, l)
+	if unsure > 0 {
+		fmt.Fprintf(stderr, "pogo: %d more that lint isn't sure about: --strict shows them\n", unsure)
 	}
-	if len(unsure) > 0 {
-		slices.Sort(unsure)
-		fmt.Fprintf(stderr, "pogo: %d more that lint isn't sure about: --strict shows them\n", len(slices.Compact(unsure)))
-	}
-	if len(lines) > 0 {
+	if len(found) > unsure {
 		return exitFound
 	}
 	return 0
+}
+
+// shown is f for a person to read: what is wrong and where, relative to wd, the line of code, and under it why and the fix.
+func shown(f lint.Finding, wd string) string {
+	text, _ := os.ReadFile(f.Pos.Filename) // without it there is no line to show
+	at := p.Pos{File: relTo(wd, f.Pos.Filename), Line: f.Pos.Line, Col: f.Pos.Column}
+	what, fix, _ := strings.Cut(f.Msg, "; ")
+	what, why, explained := strings.Cut(what, ": ")
+	s := fmt.Sprintf("%s: warning: %s (%s)%s\n", at, what, f.Rule, p.Excerpt([]p.Source{{Name: at.File, Text: string(text)}}, at))
+	if explained {
+		s += "  why: " + why + "\n"
+	}
+	return s + "  fix: " + fix + "\n"
 }
 
 // loadErrors prints the packages' load and type errors to w and counts them (packages.PrintErrors writes to stderr,

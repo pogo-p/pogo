@@ -14,7 +14,7 @@ import (
 // Finding is a rule's warning about a line of code.
 type Finding struct {
 	Pos       token.Position
-	Rule, Msg string
+	Rule, Msg string // Msg is "what is wrong[: why it matters]; how to fix it"
 	Unsure    bool
 }
 
@@ -42,7 +42,7 @@ func Unsilenced(found []Finding, ran []*analysis.Analyzer, fset *token.FileSet, 
 		}
 		words := strings.Fields(c.Text)
 		if len(words) < 3 {
-			warn("write %s <rule> <why>: which rule to silence, and why it is wrong here", ignoreMark)
+			warn("this silences nothing without a rule and a reason; write %s <rule> <why it is wrong here>", ignoreMark)
 			continue
 		}
 		line := lineMeant(fset, f, c)
@@ -52,9 +52,9 @@ func Unsilenced(found []Finding, ran []*analysis.Analyzer, fset *token.FileSet, 
 			if _, ok := silent[s]; ok {
 				silent[s] = true
 			} else if !slices.ContainsFunc(Analyzers, named) {
-				warn("no rule is called %q: pogo lint --help lists them", rule)
+				warn("no rule is called %q; take one from pogo lint --help", rule)
 			} else if slices.ContainsFunc(ran, named) {
-				warn("%s has nothing to say here: remove the comment", rule)
+				warn("%s has nothing to warn of here; remove the comment", rule)
 			}
 		}
 	}

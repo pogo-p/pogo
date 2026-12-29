@@ -46,7 +46,7 @@ func replyErr(p *analysis.Pass) (any, error) {
 				filled = filled || set[v]
 			}
 			if says != nil && used && !checked && !filled {
-				p.Reportf(says.Pos(), "%s is decoded but never read: a reply that reports an error is taken as success", says.Name())
+				p.Reportf(says.Pos(), "%s is decoded but never read: a reply that reports an error is taken as success; check it before the data", says.Name())
 			}
 		}
 	}

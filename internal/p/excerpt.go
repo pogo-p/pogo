@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// excerpt is, on lines of their own, the line of code at pos and a mark under its column; "" when srcs don't have the
+// Excerpt is, on lines of their own, the line of code at pos and a mark under its column; "" when srcs don't have the
 // line, or it is blank.
-func excerpt(srcs []Source, pos Pos) string {
+func Excerpt(srcs []Source, pos Pos) string {
 	for _, s := range srcs {
 		if s.Name != pos.File {
 			continue
@@ -33,7 +33,7 @@ func excerpt(srcs []Source, pos Pos) string {
 func withCode(srcs []Source, err error) error {
 	for _, e := range joined(err) {
 		if at, ok := errors.AsType[*Error](e); ok {
-			at.code = excerpt(srcs, at.Pos)
+			at.code = Excerpt(srcs, at.Pos)
 		}
 	}
 	return err
@@ -53,7 +53,7 @@ func Shown(err error) string {
 }
 
 // Shown is w for a person to read, with its line of code under it.
-func (prog *Program) Shown(w Warning) string { return w.String() + excerpt(prog.srcs, w.Pos) }
+func (prog *Program) Shown(w Warning) string { return w.String() + Excerpt(prog.srcs, w.Pos) }
 
 // joined is the errors that errors.Join put in err, or err alone.
 func joined(err error) []error {

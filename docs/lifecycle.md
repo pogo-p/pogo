@@ -133,6 +133,15 @@ w.RegisterActivity(activities)
 `pogo lint [--enable=a,b] [--disable=c] [--strict] [packages]` skips generated files. It compiles dependencies, as `go vet` does,
 so lint code you would build.
 
+```text
+$ pogo lint
+nap.go:5:14: warning: time.Sleep ignores ctx (sleep)
+    5 | func nap() { time.Sleep(1) }
+      |              ^
+  why: a shutdown waits until it is over
+  fix: wait for ctx.Done() or a time.Timer in a select
+```
+
 | Rule | Flags |
 |---|---|
 | ctxroot | `context.Background`/`TODO` outside main and tests, unless it is for cleaning up: in a `defer`, or after `<-ctx.Done()`, or for an OpenTelemetry metric's `Add` or `Record` |

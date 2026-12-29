@@ -25,7 +25,7 @@ var CtxRoot = &analysis.Analyzer{
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run: calls(func(p *analysis.Pass, c inspector.Cursor, fn string, in place) {
 		if (fn == "context.Background" || fn == "context.TODO") && in < firstCtx && !cleansUp(p, c) && !argumentOf(p, c, measure) {
-			report(p, c.Node().Pos(), !argumentOf(p, c, ownEnd), fn+" outside func main: take a ctx from the caller, so a stop reaches it")
+			report(p, c.Node().Pos(), !argumentOf(p, c, ownEnd), fn+" outside func main: a shutdown can't reach what uses it; take the ctx from the caller")
 		}
 	}),
 }
@@ -36,7 +36,7 @@ var Sleep = &analysis.Analyzer{
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run: calls(func(p *analysis.Pass, c inspector.Cursor, fn string, _ place) {
 		if fn == "time.Sleep" {
-			p.Reportf(c.Node().Pos(), "time.Sleep ignores ctx: select on ctx.Done() and a time.Timer")
+			p.Reportf(c.Node().Pos(), "time.Sleep ignores ctx: a shutdown waits until it is over; wait for ctx.Done() or a time.Timer in a select")
 		}
 	}),
 }
@@ -57,13 +57,18 @@ var mainOnly = map[string]struct {
 	in  place
 	why string
 }{
-	"os/signal.Notify":        {mainPart, "signal handling outside func main: main turns signals into ctx cancellation"},
-	"os/signal.NotifyContext": {mainPart, "signal handling outside func main: main turns signals into ctx cancellation"},
-	"os.Exit":                 {inMain, "os.Exit outside func main skips every component's stop: return an error"},
-	"log.Fatal":               {inMain, "log.Fatal outside func main skips every component's stop: return an error"},
-	"log.Fatalf":              {inMain, "log.Fatal outside func main skips every component's stop: return an error"},
-	"log.Fatalln":             {inMain, "log.Fatal outside func main skips every component's stop: return an error"},
+	"os/signal.Notify":        {mainPart, signaled},
+	"os/signal.NotifyContext": {mainPart, signaled},
+	"os.Exit":                 {inMain, "os.Exit" + exits},
+	"log.Fatal":               {inMain, "log.Fatal" + exits},
+	"log.Fatalf":              {inMain, "log.Fatalf" + exits},
+	"log.Fatalln":             {inMain, "log.Fatalln" + exits},
 }
+
+const (
+	signaled = "signal handling outside func main: the rest of the program doesn't hear of the signal; let main turn it into a cancelled ctx"
+	exits    = " outside func main: the program ends without its defers and clean-up; return an error, and let main exit"
+)
 
 var GoCtx = &analysis.Analyzer{
 	Name:     "goctx",
@@ -71,7 +76,7 @@ var GoCtx = &analysis.Analyzer{
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run: nodes(false, func(p *analysis.Pass, c inspector.Cursor, g *ast.GoStmt) {
 		if !mentionsCtx(p, g.Call) && !shutDown(p, g.Call) && !waitedFor(p, c) {
-			report(p, g.Pos(), endless(p, g.Call), "goroutine without a context.Context: pass it one, so a stop reaches it")
+			report(p, g.Pos(), endless(p, g.Call), "goroutine without a context.Context: a shutdown can't tell it to end; pass it a ctx, and return when that is done")
 		}
 	}),
 }
@@ -168,7 +173,7 @@ var CtxFirst = &analysis.Analyzer{
 	Run: nodes(true, func(p *analysis.Pass, c inspector.Cursor, ft *ast.FuncType) {
 		for i, fld := range ft.Params.List {
 			if i > 0 && isCtx(p.TypesInfo.TypeOf(fld.Type)) && (i > 1 || !ofMethod(p, c, ft)) {
-				p.Reportf(fld.Pos(), "context.Context must be the first parameter")
+				p.Reportf(fld.Pos(), "context.Context must be the first parameter: that is where Go code expects it; move it to the front")
 			}
 		}
 	}),
@@ -195,7 +200,7 @@ var CtxField = &analysis.Analyzer{
 	Run: nodes(true, func(p *analysis.Pass, _ inspector.Cursor, st *ast.StructType) {
 		for _, fld := range st.Fields.List {
 			if isCtx(p.TypesInfo.TypeOf(fld.Type)) {
-				p.Reportf(fld.Pos(), "context.Context stored in a struct: pass it as the first argument instead")
+				p.Reportf(fld.Pos(), "context.Context stored in a struct: calls that use it don't end with their own caller's ctx; pass it to each as the first argument")
 			}
 		}
 	}),

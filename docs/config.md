@@ -108,6 +108,7 @@ defaults depend on the machine. With `--format json`, two runs with equal settin
 | `scheduler` | the random search's scheduler, if not the plain one |
 | `exhaustive` | every schedule was asked for (`-x`); the next ones go with it |
 | `proven` | no schedule has a bug |
+| `skippedInvariants` | how many rules the program has that only `pogo verify` looks at |
 | `states`, `complete`, `cut` | states seen; the search finished; schedules cut off at `max-steps` |
 | `reduced` | the model leaves out steps that this test may need: no bug is no proof |
 | `outOfMemory`, `growth` | the search stopped at `search-memory`; the machines that make it large |

@@ -34,6 +34,7 @@ such as an install script, has none.
 - `pogo verify`: checks what a `print` shows: a division by zero, an index out of range or a cast that fails there could be in a program
   called "verified".
 - `pogo check -x`: with `check.fail-on-maxsteps`, a run that is still going at `check.max-steps` is a bug with a trace, not an internal error.
+- `pogo check`: says that it doesn't look at the program's `invariant`s, so that "proven" isn't taken to be about them.
 
 ## Docs
 

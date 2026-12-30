@@ -1201,6 +1201,26 @@ machine Main { start state S { entry { var s: set[int]; var t: set[int]; s += (1
 
 // TestCheckMainHaltsInStart: when main halts in its start entry, the machines it created still run, with a pure function
 // without a body too.
+func TestCheckSkipsInvariants(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "rule.p")
+	const program = `machine Main { var n: int; start state S { entry { n = 2; } } }
+`
+	write(t, src, program+"invariant never: forall (m: Main) :: m.n != 2;\n")
+	const note, field = "note: the program's invariants aren't checked here", `"skippedInvariants":1`
+	for _, args := range [][]string{{"check", src}, {"check", "-x", src}} {
+		if out := pogo(t, 0, args...); !strings.Contains(out, note) {
+			t.Errorf("%v: %s", args[:len(args)-1], out)
+		}
+	}
+	if out := pogo(t, 0, "check", "-f", "json", src); strings.Contains(out, note) || !strings.Contains(out, field) {
+		t.Errorf("json: %s", out)
+	}
+	write(t, src, program)
+	if out := pogo(t, 0, "check", src); strings.Contains(out, "note:") {
+		t.Errorf("without an invariant: %s", out)
+	}
+}
+
 func TestCheckMainHaltsInStart(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "halts.p")
 	write(t, src, `pure lead(m: machine): bool;

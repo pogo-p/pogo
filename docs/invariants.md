@@ -87,6 +87,7 @@ The whole proof, with a comment for each group, is in [proof.p](../examples/p/lo
   is too weak.
 - **Ask what the rule leaves out.** "Never two holders" is also true if nobody ever gets the lock. For "a client that asks
   gets it in the end", use a `spec` with a [`hot` state](messages.md#hot-state) and `pogo check`.
+- **`pogo check` doesn't look at an `invariant`.** For it to find a run that breaks the rule, say the rule in an `assert` or a `spec` too.
 - **Don't write an `init-condition` for something you hope is true.** pogo takes it as a fact and doesn't prove it.
 - **Don't weaken a rule to make it pass**, unless it asks for more than you need.
 

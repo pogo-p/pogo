@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -268,7 +269,7 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if r.Unchecked() {
 			code = max(code, exitFound)
 		}
-		report(stdout, cfg.Output.Format, settings, r, time.Since(start), trace, pt.Prog.Warnings, full)
+		report(stdout, cfg.Output.Format, settings, r, time.Since(start), trace, pt.Prog, full)
 		if cfg.Output.Format != formatJSON {
 			story.WriteEnd(stdout)
 		}
@@ -290,6 +291,10 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if parts[0].Name != "" && cfg.Output.Format != formatJSON { // there each test's line says whether it is proven
 		fmt.Fprintf(stdout, "the whole process: %s\n", found.Verdict(parts))
+	}
+	ruled := func(pt model.Part) bool { return len(pt.Prog.Proofs.Invariants) > 0 }
+	if cfg.Output.Format != formatJSON && slices.ContainsFunc(parts, ruled) {
+		fmt.Fprintln(stdout, "note: the program's invariants aren't checked here: pogo verify proves them")
 	}
 	return code
 }
@@ -341,7 +346,7 @@ func loadParts(fs *pflag.FlagSet, stderr io.Writer) (*config.Config, []model.Par
 
 const formatJSON = "json" // of output.format
 
-func report(w io.Writer, format, settings string, r p.Result, took time.Duration, trace string, ws []p.Warning, full bool) {
+func report(w io.Writer, format, settings string, r p.Result, took time.Duration, trace string, prog *p.Program, full bool) {
 	if format == formatJSON {
 		if !full {
 			r.Activity, r.Receives = nil, nil
@@ -376,6 +381,7 @@ func report(w io.Writer, format, settings string, r p.Result, took time.Duration
 			Cut        int                 `json:"cut,omitempty"`
 			Complete   bool                `json:"complete,omitempty"`
 			Proven     bool                `json:"proven,omitempty"`
+			Skipped    int                 `json:"skippedInvariants,omitempty"`
 			Reduced    bool                `json:"reduced,omitempty"`
 			OutOfMem   bool                `json:"outOfMemory,omitempty"`
 			Growth     []growth            `json:"growth,omitempty"`
@@ -384,7 +390,7 @@ func report(w io.Writer, format, settings string, r p.Result, took time.Duration
 			Trace      string              `json:"traceFile,omitempty"`
 			Lint       []loadWarning       `json:"lint,omitempty"`
 			Settings   string              `json:"settings"` // config.CheckHash: runs compare when it matches
-		}{r.Test, r.Schedules, b, own, r.Coverage, r.Exhaustive, r.Scheduler.String(), r.TimedOut, r.Unchecked(), r.Activity, r.Receives, r.States, r.Cut, r.Complete, r.Proven(), r.Reduced, r.OutOfMemory, growths(r.Growth), r.Pures, took.Seconds(), trace, lints(ws), settings})
+		}{r.Test, r.Schedules, b, own, r.Coverage, r.Exhaustive, r.Scheduler.String(), r.TimedOut, r.Unchecked(), r.Activity, r.Receives, r.States, r.Cut, r.Complete, r.Proven(), len(prog.Proofs.Invariants), r.Reduced, r.OutOfMemory, growths(r.Growth), r.Pures, took.Seconds(), trace, lints(prog.Warnings), settings})
 		return
 	}
 	took = took.Round(time.Millisecond)

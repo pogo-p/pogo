@@ -76,11 +76,11 @@ func TestCheckSays(t *testing.T) {
 func TestInternalError(t *testing.T) {
 	r := p.Result{Test: "t", Schedules: 1, Bug: &p.Bug{Msg: "internal error in M: boom", Internal: true}}
 	var text, line strings.Builder
-	report(&text, "", "", r, 0, "", nil, false)
+	report(&text, "", "", r, 0, "", &p.Program{}, false)
 	if got := text.String(); !strings.HasPrefix(got, "FAIL t: pogo failed, not your program") || strings.Contains(got, "BUG") {
 		t.Errorf("got %q", got)
 	}
-	report(&line, formatJSON, "", r, 0, "", nil, false)
+	report(&line, formatJSON, "", r, 0, "", &p.Program{}, false)
 	var got struct{ Bug, InternalError *struct{ Msg string } }
 	if err := json.Unmarshal([]byte(line.String()), &got); err != nil || got.Bug != nil || got.InternalError == nil {
 		t.Errorf("%v: %s", err, line.String())

@@ -343,6 +343,10 @@ A `while` whose body may wait or leave the handler runs its first iteration from
 iterations run as their invariants say: they hold on entry and after an arbitrary iteration, and the loop ends where
 they hold and it is done, or where one iteration breaks, returns or leaves the handler.
 
+What such an iteration may change, its condition's calls included, is arbitrary before it and after the loop; the rest
+stays as it was. Which is which is read off the code. pogo compares that with what the iteration then does change, and
+stops with an internal error if it missed something, as the proof would be wrong. It does the same for every call.
+
 A recursive call makes whatever the function may change arbitrary, its result too. A function that may wait or leave
 the handler and calls itself only as the last thing it does runs as a loop instead, each tail call an iteration. Other
 recursion that may wait either returns, as above, or leaves the machine waiting somewhere inside it: each later step

@@ -19,6 +19,8 @@ such as an install script, has none.
 
 ## Bug fixes
 
+- `pogo verify`: no longer proves wrong rules about a program with a loop or recursion that changes a variable by a call in a `while`'s
+  condition, in the target of a `send` or in an `assume`, or by declaring the variable again in the loop.
 - `pogo lint`: no longer warns about `context.Background` and `signal.NotifyContext` in a function that only `main` uses, such as `run` in
   `err := run()`.
 - `pogo lint`: no longer warns about `context.Background` for cleaning up: in a `defer`, or after `<-ctx.Done()`.

@@ -109,6 +109,11 @@ var constructs = []struct{ name, src string }{
 	{"continue", `machine M { var i: int; start state A { entry { while (i < 3) { i = i + 1; continue; } } } }`},
 	{"recursion", `machine M { var x: int; start state A { entry { x = f(3); } }
 		fun f(n: int): int { if (n <= 0) { return 0; } return f(n - 1); } }`},
+	{"loop over recursion that receives", `event e; machine M { var k: int;
+		start state A { entry { var i: int; while (i < 9) { f(3); i = i + 1; } } ignore e; }
+		fun f(n: int) { if ($) { receive { case e: { k = k + 1; } } } if (n > 0) { f(n - 1); print "x"; } } }`},
+	{"tail recursion that receives a value", `event e: int; machine M { start state A { entry { f(); } ignore e; }
+		fun f() { if ($) { receive { case e: (v: int) { } } } f(); } }`},
 	{"return inside foreach", `machine M { var s: set[int]; var x: int; start state A { entry { x = f(); } }
 		fun f(): int { var y: int; foreach (y in s) { return y; } return 0; } }`},
 	{"goto inside foreach", `machine M { var s: set[int]; var y: int;

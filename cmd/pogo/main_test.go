@@ -1368,6 +1368,39 @@ func TestVerifyLoopKeepsKind(t *testing.T) {
 	}
 }
 
+// TestVerifyLoopChanges: verify counts what a loop or a recursive function changes by a call in a while's condition, a send's
+// target or an assume, and by declaring a variable again.
+func TestVerifyLoopChanges(t *testing.T) {
+	const loop, claim = "while (more()) { }", "assert false"
+	proof, all := vset("strategy=proof", "timeout=1s", "unroll=2"), []string{"check", "-x"}
+	changed := func(name, by, wrong string) []variant {
+		with := by + " " + wrong
+		return []variant{
+			{name, loop + " " + claim, with, proof, 1, "not verified"},
+			{name + ", run", loop + " " + claim, with, all, 1, "assertion failed"},
+		}
+	}
+	runVariants(t, `
+event eX;
+machine M {
+  var n: int;
+  start state S { entry { var i: int; n = 0; while (more()) { } assert false; } ignore eX; }
+  fun more(): bool { n = n + 1; return n < 9; }
+  fun self(): machine { n = n + 1; return this; }
+  fun up(): bool { n = n + 1; return true; }
+  fun again(k: int) { if (k > 0) { assume up(); again(k - 1); if (k < 0) { print "no"; } } }
+}
+Proof { prove default; }
+test tc [main=M]: { M };
+`, slices.Concat(
+		changed("condition", loop, claim),
+		changed("target", "while (i < 9) { send self(), eX; i = i + 1; }", "assert n < 5"),
+		changed("assume", "while (i < 9) { assume up(); i = i + 1; }", "assert n < 5"),
+		changed("declared again", "i = 7; while (more()) { var i: int; }", "assert i == 7"),
+		changed("recursion", "again(9);", "assert n < 5"),
+	))
+}
+
 // TestVerifyQuorumMonotone: a set holding a quorum is a quorum. As an init condition it holds only at the start, as P
 // has it, so Blocked's step is unknown and its hint names the condition; as an axiom it holds in every step.
 func TestVerifyQuorumMonotone(t *testing.T) {

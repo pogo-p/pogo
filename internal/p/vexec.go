@@ -708,9 +708,7 @@ func (x *exec) stmt1(st *sstate, s Stmt) (fall *sstate, exits []exit) {
 		for i, a := range s.Args {
 			args[i] = x.as(st, a, x.v.s.ty(s.Fun.Params[i].Type))
 		}
-		for _, l := range localsOf(st.lsort) { // a new call's locals
-			st.locals[l.name] = x.q.fresh(l.sort, l.name)
-		}
+		x.declare(st, s.Fun.Body) // a new call's locals
 		for i, p := range s.Fun.Params {
 			st.locals[p.Name] = args[i]
 		}
@@ -1188,6 +1186,7 @@ func (x *exec) call(st *sstate, f *FunDecl, args []term, pos Pos, use *callUse) 
 	out, ret := x.returned(f, fall, exits, pos)
 	if out != nil {
 		out.locals, out.lsort = caller, callerSort
+		x.framed(st, out, x.v.modified(f.Body), pos)
 	}
 	return out, ret
 }
@@ -1267,8 +1266,8 @@ func (x *exec) returned(f *FunDecl, fall *sstate, exits []exit, pos Pos) (*sstat
 	return out, x.q.define(sort, f.Name, ret)
 }
 
-// havoc is st with everything a loop body that modifies mod (and its item) may change arbitrary.
-func (x *exec) havoc(st *sstate, mod modified, item *IdentExpr) *sstate {
+// havoc is st with everything that code modifying mod may change arbitrary.
+func (x *exec) havoc(st *sstate, mod modified) *sstate {
 	x.looped = true
 	head := st.clone(st.pc)
 	fresh := func(t *ty, sort, hint string) term { // a value a program can hold: a seq well formed, a machine kinded
@@ -1290,15 +1289,6 @@ func (x *exec) havoc(st *sstate, mod modified, item *IdentExpr) *sstate {
 	for _, f := range slices.Sorted(maps.Keys(mod.fields)) {
 		fields[f] = field(x.self, f)
 	}
-	if item != nil {
-		switch item.Kind {
-		case Local:
-			head.locals[item.local()] = fresh(x.v.prog.tys[item], head.lsort[item.local()], item.Name)
-		case MachineVar:
-			fields[item.Name] = field(x.self, item.Name)
-		default:
-		}
-	}
 	if mod.state && !x.self.Spec {
 		head.mstate = x.q.fresh(sym("S", x.self.Name), "state")
 	}
@@ -1309,7 +1299,7 @@ func (x *exec) havoc(st *sstate, mod modified, item *IdentExpr) *sstate {
 		head.g.sent = x.q.fresh(sortLabels, "sent")
 		head.g.count = x.q.fresh(sortInt, "count")
 		for _, sp := range x.v.s.specs() {
-			if !slices.ContainsFunc(sp.Observes, func(e string) bool { return mod.events[e] }) {
+			if !mod.observed(sp) {
 				continue
 			}
 			head.g.spec[sp] = x.q.fresh(sym("S", sp.Name), "spec")
@@ -1326,9 +1316,9 @@ func (x *exec) havoc(st *sstate, mod modified, item *IdentExpr) *sstate {
 // iteration runs (with item set to val) or the loop is done. The loop ends at such a head where it is done, or where
 // its iteration breaks; the handler's end asserts that some path ends. A loop without invariants of its own (bare)
 // keeps the step's where they held on entry: the havoc forgets the rest.
-func (x *exec) loop(st *sstate, body Stmt, item *IdentExpr, val term, pos Pos, bare bool,
+// mod is what test and body may change.
+func (x *exec) loop(st *sstate, body Stmt, mod modified, item *IdentExpr, val term, pos Pos, bare bool,
 	invs func(*sstate, term) term, start, at, next term, test func(head *sstate) (more, done term)) (*sstate, []exit) {
-	mod := x.v.modified(body)
 	all := func(n *sstate, at term) term {
 		t := invs(n, at)
 		if mod.sends {
@@ -1346,13 +1336,14 @@ func (x *exec) loop(st *sstate, body Stmt, item *IdentExpr, val term, pos Pos, b
 			held = x.q.define("Bool", "held", and(x.keptAt(st)...))
 		}
 	}
-	head := x.havoc(st, mod, item)
+	head := x.havoc(st, mod)
 	if t := all(head, at); t != smtTrue {
 		x.q.assume(implies(st.pc, t))
 	}
 	if held != nil {
 		x.q.assume(implies(and(st.pc, held), and(x.keptAt(head)...)))
 	}
+	from := head.clone(head.pc)
 	more, done := test(head)
 	iter := head.clone(and(head.pc, more))
 	if item != nil {
@@ -1360,6 +1351,7 @@ func (x *exec) loop(st *sstate, body Stmt, item *IdentExpr, val term, pos Pos, b
 	}
 	nexts, breaks, out := x.iteration(iter, body)
 	if n := x.merge(nexts); n != nil {
+		x.framed(from, n, mod, pos)
 		if t := all(n, next); t != smtTrue {
 			x.q.oblige(implies(n.pc, t), "loop invariant after an iteration", pos, nil)
 		}
@@ -1377,10 +1369,41 @@ func (x *exec) loop(st *sstate, body Stmt, item *IdentExpr, val term, pos Pos, b
 	return x.merge(append([]*sstate{head.clone(and(head.pc, done))}, breaks...)), out
 }
 
-// while has no invariants in P: after it, the verifier knows only how it ended.
+// framed stops the proof where code that took from to to changed more than mod, which havoc goes by: the proof would go
+// on as if that had stayed the same.
+func (x *exec) framed(from, to *sstate, mod modified, pos Pos) {
+	if x.self == nil {
+		return
+	}
+	same := func(ok bool, what string) {
+		if !ok {
+			panic(internalAt(pos, "verify missed that %s changes here", what))
+		}
+	}
+	for n, t := range from.locals {
+		_, known := mod.locals[n]
+		same(to.locals[n] == t || known || strings.HasPrefix(n, tempName), n) // a temporary is set before it is read
+	}
+	was, is := from.mfields, to.mfields
+	if x.self.Spec {
+		was, is = from.g.svars[x.self], to.g.svars[x.self]
+	}
+	for f, t := range was {
+		same(is[f] == t || mod.fields[f], f)
+	}
+	same(to.mstate == from.mstate || mod.state, "the state")
+	same(to.g.sent == from.g.sent && to.g.count == from.g.count && to.posted == from.posted || mod.sends, "what is sent")
+	same(to.g.recv == from.g.recv, "what is received")
+	for _, sp := range x.v.s.specs() {
+		vars := sp == x.self || maps.Equal(to.g.svars[sp], from.g.svars[sp])
+		same(vars && to.g.spec[sp] == from.g.spec[sp] || mod.observed(sp), sp.Name)
+	}
+}
+
 // noInvs is a loop without invariants.
 func noInvs(*sstate, term) term { return smtTrue }
 
+// while has no invariants in P: after it, the verifier knows only how it ended.
 func (x *exec) while(st *sstate, s *WhileStmt) (*sstate, []exit) {
 	defer x.pop(x.push(kont{loop: s}))
 	cond := func(head *sstate) (term, term) {
@@ -1407,7 +1430,7 @@ func (x *exec) while(st *sstate, s *WhileStmt) (*sstate, []exit) {
 		_, done := cond(cur)
 		return u.finish(x.over(cur, done, s.Pos), nil)
 	}
-	return u.finish(x.loop(cur, s.Body, nil, nil, s.Pos, true, noInvs, nil, nil, nil, cond))
+	return u.finish(x.loop(cur, s.Body, x.v.modified(s), nil, nil, s.Pos, true, noInvs, nil, nil, nil, cond))
 }
 
 // exactly is how many iterations the loop at pos runs exactly, at least least: Unroll, but one of a short loop, and
@@ -1545,7 +1568,7 @@ func (x *exec) eachFrom(st *sstate, s *ForeachStmt, collV, start term) (*sstate,
 		more := app("<", i, size)
 		val := x.convert(x.v.s.seqAt(ct, collV, i, s.Pos), ct.elem, x.v.prog.tys[s.Item], s.Pos)
 		x.frames[n].after = plus(i, 1)
-		return u.finish(x.loop(cur, s.Body, s.Item, val, s.Pos, bare, invs, start, i, x.frames[n].after,
+		return u.finish(x.loop(cur, s.Body, x.v.modified(s), s.Item, val, s.Pos, bare, invs, start, i, x.frames[n].after,
 			func(*sstate) (term, term) { return more, not(more) }))
 	}
 	var elem string
@@ -1599,7 +1622,7 @@ func (x *exec) eachFrom(st *sstate, s *ForeachStmt, collV, start term) (*sstate,
 	visited := x.q.fresh(x.progressSort(s), "visited")
 	done, more, val, item := step(visited)
 	x.frames[n].after = store(visited, item, smtTrue)
-	return u.finish(x.loop(cur, s.Body, s.Item, val, s.Pos, bare, invs, start, visited, x.frames[n].after,
+	return u.finish(x.loop(cur, s.Body, x.v.modified(s), s.Item, val, s.Pos, bare, invs, start, visited, x.frames[n].after,
 		func(*sstate) (term, term) { return more, done }))
 }
 
@@ -2542,7 +2565,7 @@ func (x *exec) anything(st *sstate) *sstate {
 	for _, e := range x.v.s.events() {
 		mod.events[e] = true
 	}
-	out := x.havoc(st, mod, nil)
+	out := x.havoc(st, mod)
 	x.keepNetwork(out, mod)
 	return out
 }
@@ -2621,13 +2644,11 @@ func tailCalls(f *FunDecl, s Stmt, tail bool) (Stmt, bool) {
 	return s, false
 }
 
-// recurse is a recursive call, as inlining it never ends: whatever it may change becomes arbitrary, its result too.
-// summary runs recursive f as whatever it may change, gotos and raises on paths of their own; out goes on, waits
-// (nil when f never receives) waits in a receive somewhere inside.
-func (x *exec) summary(st *sstate, f *FunDecl, pos Pos) (out, waits *sstate) {
-	mod := x.v.modifiedIn(f.Body, true)
+// summary runs a recursive function as whatever it may change, mod, gotos and raises on paths of their own; out goes on,
+// waits (nil when it never receives) waits in a receive somewhere inside.
+func (x *exec) summary(st *sstate, mod modified, pos Pos) (out, waits *sstate) {
 	mod.locals = nil // its own, not the caller's
-	out = x.havoc(st, mod, nil)
+	out = x.havoc(st, mod)
 	x.keepNetwork(out, mod)
 	out = x.escapes(out, mod, pos)
 	if len(mod.takes) == 0 {
@@ -2637,15 +2658,16 @@ func (x *exec) summary(st *sstate, f *FunDecl, pos Pos) (out, waits *sstate) {
 	return out.clone(and(out.pc, not(w))), out.clone(and(out.pc, w))
 }
 
+// recurse is a recursive call, as inlining it never ends: whatever it may change becomes arbitrary, its result too.
 func (x *exec) recurse(st *sstate, f *FunDecl, pos Pos, use *callUse) (*sstate, term) {
-	out, waits := x.summary(st, f, pos)
+	out, waits := x.summary(st, x.v.modified(f.Body), pos)
 	if waits != nil { // it may wait somewhere inside: the machine waits, a later step going on from there
 		if use == nil {
 			panic(unsupported(pos, "recursion through %s, which may wait, inside an expression", f.Name))
 		}
 		waits.locals, waits.lsort = map[string]term{}, map[string]string{} // the callee's, arbitrary
 		n := x.push(kont{call: &callFrame{f: f, use: use, locals: st.locals, lsort: st.lsort, summary: true}})
-		takes := slices.Sorted(maps.Keys(x.v.modifiedIn(f.Body, true).takes))
+		takes := slices.Sorted(maps.Keys(x.v.modifiedIn(f.Body, true).takes)) // a case's own receives too
 		x.leaves = append(x.leaves, x.wait(waits, recvPoint{rec: f, pos: pos, takes: takes}))
 		x.pop(n)
 	}

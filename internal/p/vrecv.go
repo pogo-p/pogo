@@ -392,7 +392,7 @@ func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 	var exits []exit
 	if p.rec != nil { // somewhere in the recursion: it changes what it may, then waits again or returns
 		var w2 *sstate
-		fall, w2 = x.summary(st, p.rec, p.pos)
+		fall, w2 = x.summary(st, x.v.modifiedIn(p.rec.Body, true), p.pos)
 		w2.mfields[waitField] = w
 		x.leaves = append(x.leaves, w2)
 	} else {

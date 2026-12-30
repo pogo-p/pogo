@@ -2145,11 +2145,15 @@ type modKey struct {
 // exits says the code may goto or raise.
 func (m modified) exits() bool { return len(m.gotos)+len(m.raises) > 0 }
 
+// observed says spec sp observes an event the code may send.
+func (m modified) observed(sp *MachineDecl) bool {
+	return slices.ContainsFunc(sp.Observes, func(e string) bool { return m.events[e] })
+}
+
 func (v *verifier) walkModified(s Stmt, cases bool) modified {
 	mod := modified{locals: map[string]*ty{}, fields: map[string]bool{}, events: map[string]bool{},
 		takes: map[string]bool{}, gotos: map[*StateDecl]bool{}, raises: map[string]bool{}}
 	seen := map[*FunDecl]bool{}
-	depth := 0
 	var walk, walkStmt func(s Stmt, top bool)
 	var calls func(e Expr)
 	root := func(e Expr, top bool) {
@@ -2162,7 +2166,6 @@ func (v *verifier) walkModified(s Stmt, cases bool) modified {
 				e = x.X
 				continue
 			case *IndexExpr:
-				calls(x.Idx)
 				e = x.X
 				continue
 			case *IdentExpr:
@@ -2177,6 +2180,11 @@ func (v *verifier) walkModified(s Stmt, cases bool) modified {
 			return
 		}
 	}
+	declared := func(s *VarStmt) {
+		for i := range s.Names {
+			mod.locals[s.local(i)] = v.s.ty(s.Type)
+		}
+	}
 	calls = func(e Expr) {
 		inspect(e, func(e Expr) {
 			if c, ok := e.(*CallExpr); ok && c.Fun != nil && c.Fun.Body != nil && !seen[c.Fun] {
@@ -2185,70 +2193,47 @@ func (v *verifier) walkModified(s Stmt, cases bool) modified {
 			}
 		})
 	}
-	eventsOf := func(ev, payload Expr, into map[string]bool) {
+	eventsOf := func(ev Expr, into map[string]bool) {
 		if id, ok := ev.(*IdentExpr); ok && id.Kind == Constant {
 			into[id.Name] = true
-		} else { // an event value: any event
-			for _, e := range v.s.events() {
-				into[e] = true
-			}
-			calls(ev)
+			return
 		}
-		calls(payload)
+		for _, e := range v.s.events() { // an event value: any event
+			into[e] = true
+		}
 	}
-	sends := func(ev, payload Expr) {
-		mod.sends = true
-		eventsOf(ev, payload, mod.events)
-	}
-	walk = func(s Stmt, top bool) { deep(&depth, func() { walkStmt(s, top) }) }
+	walk = func(s Stmt, top bool) { eachStmt(s, func(s Stmt) { walkStmt(s, top) }) }
 	walkStmt = func(s Stmt, top bool) {
+		_, ops := operands(s)
+		for _, o := range ops {
+			calls(*o.e)
+		}
 		switch s := s.(type) {
-		case *Block:
-			for _, x := range s.Stmts {
-				walk(x, top)
+		case *Block, *IfStmt, *WhileStmt, *PrintStmt, *ReturnStmt, *AssertStmt, *AssumeStmt, *ExprStmt, *BreakStmt, *ContinueStmt: // only their calls
+		case *VarStmt: // it sets them to their defaults
+			if top {
+				declared(s)
 			}
 		case *AssignStmt:
 			root(s.LHS, top)
-			calls(s.RHS)
 		case *InsertStmt:
 			root(s.Coll, top)
-			calls(s.Key)
-			if s.Val != nil {
-				calls(s.Val)
-			}
 		case *RemoveStmt:
 			root(s.Coll, top)
-			calls(s.Key)
-		case *PrintStmt:
-			calls(s.X)
-		case *IfStmt:
-			calls(s.Cond)
-			walk(s.Then, top)
-			if s.Else != nil {
-				walk(s.Else, top)
-			}
 		case *ForeachStmt:
 			root(s.Item, top)
-			calls(s.Coll)
-			walk(s.Body, top)
-		case *WhileStmt:
-			calls(s.Cond)
-			walk(s.Body, top)
-		case *ReturnStmt:
-			calls(s.X)
-		case *AssertStmt:
-			calls(s.Cond)
 		case *SendStmt:
-			sends(s.Event, s.Payload)
+			mod.sends = true
+			eventsOf(s.Event, mod.events)
 		case *AnnounceStmt: // it changes only specs; havocking the sends too is merely coarser
-			sends(s.Event, s.Payload)
+			mod.sends = true
+			eventsOf(s.Event, mod.events)
 		case *GotoStmt:
 			mod.state, mod.sends, mod.leaves = true, true, true
 			mod.gotos[s.Target] = true
-			calls(s.Payload)
 		case *RaiseStmt:
 			mod.leaves = true
-			eventsOf(s.Event, s.Payload, mod.raises)
+			eventsOf(s.Event, mod.raises)
 		case *ReceiveStmt:
 			mod.leaves = true
 			for _, c := range s.Cases {
@@ -2259,25 +2244,17 @@ func (v *verifier) walkModified(s Stmt, cases bool) modified {
 					walk(c.Fun.Body, false)
 				}
 			}
-		case *ExprStmt:
-			calls(s.X)
 		case *setTemp: // a temporary, set before it is read
 			calls(s.x)
 		case *tailCall: // every local starts again
-			for _, a := range s.Args {
-				calls(a)
-			}
 			if top {
 				for _, p := range s.Fun.Params {
 					mod.locals[p.Name] = v.s.ty(p.Type)
 				}
-				eachVar(s.Fun.Body, func(vs *VarStmt) {
-					for _, n := range vs.Names {
-						mod.locals[n] = v.s.ty(vs.Type)
-					}
-				})
+				eachVar(s.Fun.Body, declared)
 			}
 		default:
+			panic(unsupported(s.pos(), "this statement"))
 		}
 	}
 	walk(s, true)
@@ -2333,7 +2310,9 @@ func inspect1(e Expr, f func(Expr), inspect func(Expr)) {
 		inspect(e.X)
 	case *NewExpr:
 		inspect(e.Payload)
+	case *LitExpr, *IdentExpr, *ThisExpr, *NondetExpr, *DefaultExpr:
 	default:
+		panic(internalAt(e.pos(), "%T has parts unknown to inspect", e))
 	}
 }
 

@@ -42,7 +42,7 @@ choice leaves is a bug (`infinite loop`).
 ## What the search leaves out
 
 None of this changes a verdict. pogo's tests hold it to that: random programs are searched with and without the first seven,
-and compared with a second search that shares no code with pogo's. Where steps must be counted as P does, pogo searches
+and compared with a second search that shares no code with pogo's. The arguments are [proved in P](verify.md#proved-in-p) too. Where steps must be counted as P does, pogo searches
 without the first seven: with `check.fail-on-maxsteps`, and again after a schedule went on past 10x `check.max-steps`.
 
 | | What is left out | Why no bug is lost |

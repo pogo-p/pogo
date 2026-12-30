@@ -184,6 +184,39 @@ harder to prove. Which rules cvc5 manages within its limits does depend on it.
 | Repeated messages | Of messages with the same content, all but one in what was `sent`; those in flight are all kept | `sent` says whether, not how often |
 | States on disk | Nothing: the states still to expand are in a file, and about 50 bytes each stay in memory | |
 
+### Proved in P
+
+The arguments in these tables and in [check's](check.md#what-the-search-leaves-out) are written in P too, and `pogo verify` proves
+them for any program: pure functions without a body stand for its code. They are in
+[testdata/pogo/reductions](../../testdata/pogo/reductions):
+
+| | For | What is proved |
+|---|---|---|
+| [search.p](../../testdata/pogo/reductions/search.p) | States seen, and all that makes two states count as one | A search that goes on from one state per key, with only some of the choices, finds a bug if there is one, where states with one key are alike: both break a rule or neither does, and each step of one has a step of the other, among those tried, to the same key |
+| [forget.p](../../testdata/pogo/reductions/forget.p) | Dead variables, choices joined, the locals of a machine in a `receive` | States at one place in the code that differ only in locals not read again take the same steps |
+| [unread.p](../../testdata/pogo/reductions/unread.p) | Choices never read | Two values of a choice never read leave the same state, but for such locals |
+| [rename.p](../../testdata/pogo/reductions/rename.p) | Symmetry, worlds by kind | A state and its renaming stay each other's renaming and break the same rules, in a program that can't tell machines apart |
+| [first.p](../../testdata/pogo/reductions/first.p) | Local steps first, steps apart, fewer pauses, entries without code | A search that in some states tries one machine's steps alone finds a bug if there is one, where those are apart from the others' and some way through them doesn't go round |
+| [apart.p](../../testdata/pogo/reductions/apart.p), [inbox.p](../../testdata/pogo/reductions/inbox.p) | The same | A step that sends nothing, or to a machine that no other can send to first, is apart: it and any other's lead to the same state in both orders, and it stays so |
+| [coins.p](../../testdata/pogo/reductions/coins.p) | Coins joined | What is built from coins with `&&`, `\|\|` and `!` can come out true and false |
+| [once.p](../../testdata/pogo/reductions/once.p) | Failures ruled out once | Commands that each check some failures, and take it that the others don't happen, show together that no run fails or breaks a rule, if none rests on itself by way of others |
+| [loop.p](../../testdata/pogo/reductions/loop.p) | Limited unrolling | What holds after the iterations followed, and in every state that the invariants allow after more, holds after the loop, where the last iteration followed ends in such a state |
+
+The other rows have no such rule: they order or store work, ask a question once, or leave out assumptions, which only makes a
+proof harder.
+
+`TestVerifyReductions` runs these proofs, and breaks each in a few ways that must not be proved. The other tests have to show that
+the Go code does what the P says. The P leaves out:
+
+- hashes: `search.p` takes a key to be exact;
+- function calls, and collections written in part, in `forget.p`;
+- `new`, specs and a `goto` on its way in `rename.p`, and `new` in `apart.p`;
+- the order of an inbox in `rename.p`, whose messages on their way are a bag, as in a proof; `check` keeps the order;
+- halting, in `apart.p` and `forget.p`: the inbox of a machine that halted differs between the two orders, and no code reads it;
+- how pogo works out what no iteration of a loop changes, in `loop.p`;
+- cycles: `first.p` is about rules that a state breaks, and nothing here is about liveness;
+- the reductions together: each is proved alone.
+
 ### What each saves
 
 Seconds to the verdict, one run each on 8 CPUs with nothing else running, where two runs of the same differ by about 10%.

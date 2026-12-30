@@ -41,6 +41,7 @@ commands:
   lint    find mistakes in P files, or in Go packages (experimental; default ./...); exit 1 on a finding
   explain (experimental) what the Go code alone says: components, calls leaving the process, their ctx, failures
   gen     (experimental) check that each func main's process stops, and write the P model of it to p/; exit 1 on a bug
+  skill   print instructions that teach an AI assistant to use pogo: modeling, check, verify, lint, gen
   lsp     the language server, which an editor starts: errors while you type, definitions, completion
   version print pogo's version and the cvc5 it runs (bundled, else on PATH); --licenses prints third-party licences
 `
@@ -108,6 +109,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) (code int
 		return explainCmd(args[1:], stdout, stderr)
 	case "gen":
 		return genCmd(ctx, args[1:], stdout, stderr)
+	case "skill":
+		return skillCmd(args[1:], stdout, stderr)
 	case "lsp":
 		return lspCmd(ctx, args[1:], os.Stdin, raw, stderr)
 	case "version":

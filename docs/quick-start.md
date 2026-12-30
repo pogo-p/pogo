@@ -177,15 +177,26 @@ check:
 
 ## Let an AI assistant do it
 
-The [pogo skill](../skills/pogo/SKILL.md) teaches an AI assistant to model your code in P, run pogo and tell you what the result
-says about your code. For Claude Code:
+pogo has the instructions that teach an AI assistant to model your code in P, run pogo and tell you what the result says about your
+code. For Claude Code, install the first page as a skill:
 
 ```sh
-mkdir -p ~/.claude/skills/pogo && cd ~/.claude/skills/pogo &&
-  curl -fsSLO 'https://raw.githubusercontent.com/pogo-p/pogo/main/skills/pogo/{SKILL,gen}.md'
+mkdir -p ~/.claude/skills/pogo && pogo skill pogo > ~/.claude/skills/pogo/SKILL.md
 ```
 
-Then ask: "model this function in P and check it with pogo for concurrency bugs".
+It sends the assistant to the others when it needs them. `pogo skill` lists them:
+
+| Command | Teaches |
+|---|---|
+| `pogo skill pogo` | which of these to use, and how to tell you the result |
+| `pogo skill modeling` | to write a small P model of code or of a design, with the rule that must hold |
+| `pogo skill check` | to run the model, read the trace of a bug, and get a search to finish |
+| `pogo skill verify` | to prove a rule for any number of machines |
+| `pogo skill lint` | what to do about each warning of `pogo lint` |
+| `pogo skill gen` | (experimental) whether a Go program stops on SIGTERM |
+
+Then ask: "model this function in P and check it with pogo for concurrency bugs". An assistant without skills can do it too: ask it to run
+`pogo skill pogo` first.
 
 ## Next
 

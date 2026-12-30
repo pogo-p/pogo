@@ -16,6 +16,8 @@ such as an install script, has none.
 - `pogo verify`: short proofs finish about a second sooner: checking that P's start satisfies the init conditions rarely runs out its time.
 - `pogo verify`: the search for a counterexample goes on past a `receive`, and the traces through one are replayed instead of marked
   "NOT REPLAYED".
+- `pogo skill`: new. Prints instructions that teach an AI assistant one task: `pogo skill modeling`, `check`, `verify`, `lint` or `gen`.
+  `pogo skill pogo` is the page to install as a skill.
 
 ## Bug fixes
 

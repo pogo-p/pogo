@@ -7,7 +7,7 @@
 > - On a larger program it may not finish.
 >
 > Tell the user this before you show a result, and check what it says against the code. Don't put it in CI or call a program safe because
-> of it. For a rule of their own, a model in P is the way: [SKILL.md](SKILL.md).
+> of it. For a rule of their own, a model in P is the way: `pogo skill modeling`.
 
 In the directory of `func main`:
 

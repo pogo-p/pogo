@@ -1151,6 +1151,59 @@ Proof { prove T; }
 	}
 }
 
+// TestVerifySearchGuardSides: where one side of an || or ==> reads the bound variable and the other doesn't, the second gives no
+// domain: a rule broken only past the first's isn't model-checked.
+func TestVerifySearchGuardSides(t *testing.T) {
+	for rule, ranged := range map[string]bool{
+		"x > 5 ==> m.n < 2":                               false,
+		"m.n < 2 || x <= 5":                               false,
+		"(!(x == 7) && m.n < 2) || x == 7 || x == 0":      false,
+		"m.n >= 2 ==> x <= 5":                             false,
+		"x == 7 ==> m.n < 2":                              true,
+		"m.n < 2 || !(x == 7)":                            true,
+		"(x == 7 ==> m.n < 9) && (m.n < 2 || !(x == 7))":  true,
+		"m.n < 9 ==> (m.n < 2 && (x == 7 ==> m.n < 100))": true,
+	} {
+		prog, err := parse(t, `event e;
+machine M { var n: int; start state A { entry { send this, e; } on e do { if (n < 3) { n = n + 1; } send this, e; } } }
+init-condition forall (m: M) :: m.n == 0;
+invariant rule: forall (m: M, x: int) :: `+rule+";\nProof { prove rule; }\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := prog.Verify(t.Context(), p.VerifyOptions{Strategy: p.StrategySearch, Workers: 2, Timeout: 2 * time.Second,
+			Machines: 1, Messages: 1, Depth: 3, SearchTimeout: searchTime, Explore: 1000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Exhausted || len(res.Search.Unexplored) == 0 != ranged || len(res.Counterexamples) != 1 {
+			t.Errorf("%s: model-checked %v, %q unexplored, traces %+v; want one, ranged over: %v", rule, res.Exhausted,
+				res.Search.Unexplored, res.Counterexamples, ranged)
+		}
+	}
+}
+
+// TestVerifySearchAssume: the explicit search stops at an assume that the interpreter can't evaluate: a run may not go past it.
+func TestVerifySearchAssume(t *testing.T) {
+	prog, err := parse(t, `event e;
+machine M { var bad: bool; start state A { entry { send this, e; } on e do { assume forall (i: int) :: i * i > 3; bad = true; } } }
+init-condition forall (m: M) :: !m.bad;
+invariant ok: forall (m: M) :: !m.bad;
+Proof { prove ok; }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := prog.Verify(t.Context(), p.VerifyOptions{Strategy: p.StrategySearch, Workers: 2, Timeout: 2 * time.Second, Machines: 1,
+		Messages: 1, Depth: 3, SearchTimeout: searchTime, Explore: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Counterexamples) > 0 || res.Exhausted || len(res.Search.Unexplored) == 0 {
+		t.Errorf("traces %+v, model-checked %v, search %+v; want none, stopped at the assume", res.Counterexamples, res.Exhausted, res.Search)
+	}
+}
+
 // TestVerifySearchSeqModel: the explicit search reads a seq's model (its length and array) into a seq, so an
 // invariant over a seq that holds on every run gets no trace.
 func TestVerifySearchSeqModel(t *testing.T) {

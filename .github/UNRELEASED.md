@@ -26,6 +26,9 @@ such as an install script, has none.
 - `pogo lint`: no longer warns about `context.Background` for an OpenTelemetry metric, a goroutine whose `sync.WaitGroup` the function
   waits for, or the receiver before the ctx in the type of a method expression such as `(*Client).Get`.
 - `pogo verify`: a trace to a step that fails, such as a send to null, says "the last one fails" instead of "the the fails".
+- `pogo verify`: no longer says "model-checked" of some broken rules over all ints or events, such as `m.n < 2 || !(x == 7)`, where one side
+  of an `||` or `==>` doesn't use the variable.
+- `pogo verify`: the search no longer goes past an `assume` it can't evaluate, such as one over every int, to a trace that can't happen.
 
 ## Docs
 

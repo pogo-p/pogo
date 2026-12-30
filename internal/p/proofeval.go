@@ -302,10 +302,11 @@ func (m *machine) guarded(fr *frame, e *QuantExpr, b Param) (vs []Value, ok bool
 	}
 	rp := m.r.replay
 	where := func(guard, g Expr) ([]Value, bool) { return m.guardDomain(fr, rp.and(guard, g), b.Name, nil) }
-	var each func(x, guard Expr) ([]Value, bool) // a domain outside which x holds, where guard (nil: true) does
-	each = func(x, guard Expr) ([]Value, bool) {
+	// a domain outside which x holds, where guard (nil: true) does, or, unless all, is false at any b if at one
+	var each func(x, guard Expr, all bool) ([]Value, bool)
+	each = func(x, guard Expr, all bool) ([]Value, bool) {
 		if !rp.mentions(x, b.Name) {
-			return nil, true
+			return nil, !all
 		}
 		switch x := x.(type) {
 		case *UnaryExpr:
@@ -318,15 +319,15 @@ func (m *machine) guarded(fr *frame, e *QuantExpr, b Param) (vs []Value, ok bool
 				if vs, ok := where(guard, x.X); ok {
 					return vs, true
 				}
-				return each(x.Y, rp.and(guard, x.X))
+				return each(x.Y, rp.and(guard, x.X), all || rp.mentions(x.X, b.Name))
 			case "||":
-				if vs, ok := each(x.X, guard); ok {
+				if vs, ok := each(x.X, guard, all || rp.mentions(x.Y, b.Name)); ok {
 					return vs, true
 				}
-				return each(x.Y, guard)
+				return each(x.Y, guard, all || rp.mentions(x.X, b.Name))
 			case "&&":
-				l, lok := each(x.X, guard)
-				r, rok := each(x.Y, guard)
+				l, lok := each(x.X, guard, all)
+				r, rok := each(x.Y, guard, all)
 				return append(l, r...), lok && rok
 			case "==": // of bools: false only where a side holds
 				if t := m.r.prog.tys[x.X]; t == nil || t.kind != kBool {
@@ -339,7 +340,7 @@ func (m *machine) guarded(fr *frame, e *QuantExpr, b Param) (vs []Value, ok bool
 		}
 		return nil, false
 	}
-	vs, ok = each(body, nil)
+	vs, ok = each(body, nil, false)
 	return append(vs, Default(b.Type)), ok && len(vs) < maxGuarded
 }
 

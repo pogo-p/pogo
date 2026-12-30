@@ -488,9 +488,10 @@ func (m *machine) pure(e *CallExpr, args []Value) Value {
 	return m.worldPure(e, args)
 }
 
-// assumed evaluates assumption c. Replaying, one the interpreter can't evaluate holds: the model's step met it.
+// assumed evaluates assumption c. Replaying, one the interpreter can't evaluate holds: the model's step met it. The explicit
+// search has no model's step, and stops there.
 func (m *machine) assumed(c holds, fr *frame) (ok bool) {
-	if m.r.replay == nil {
+	if m.r.replay == nil || m.r.replay.pick != nil {
 		return c(m, fr)
 	}
 	defer func() {

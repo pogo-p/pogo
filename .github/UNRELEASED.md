@@ -25,6 +25,7 @@ such as an install script, has none.
 - `pogo lint`: no longer warns about a goroutine without a ctx in a test, or one that runs an `http.Server` with a `Shutdown` or `Close`.
 - `pogo lint`: no longer warns about `context.Background` for an OpenTelemetry metric, a goroutine whose `sync.WaitGroup` the function
   waits for, or the receiver before the ctx in the type of a method expression such as `(*Client).Get`.
+- `pogo verify`: a trace to a step that fails, such as a send to null, says "the last one fails" instead of "the the fails".
 
 ## Docs
 

@@ -62,6 +62,19 @@ func TestVerifyReplaysNew(t *testing.T) {
 	})
 }
 
+// TestVerifyReplaysFailure: a trace to a step that fails, here a send to null, says so; one to a broken invariant names that.
+func TestVerifyReplaysFailure(t *testing.T) {
+	const replayed = "the interpreter runs these steps to the same states, and the "
+	runVariants(t, `
+event eGo;
+machine M { var peer: machine; start state S { entry { send peer, eGo; } ignore eGo; } }
+invariant one: forall (m: M) :: m.peer != null;
+`, []variant{
+		{"a failure", "m.peer != null;", "m is M;", vset("machines=1", "depth=1", "explore=0"), 1, replayed + "last one fails\n"},
+		{"an invariant", "send peer, eGo;", "", vset("machines=1", "depth=1", "explore=0"), 1, replayed + "invariant fails in the last\n"},
+	})
+}
+
 // TestVerifyKeepsTraceUnderFalsePremise: an assertion proved only by assuming a rule that breaks still fails, in more
 // machines than the rule takes to break: its trace is printed too.
 func TestVerifyKeepsTraceUnderFalsePremise(t *testing.T) {

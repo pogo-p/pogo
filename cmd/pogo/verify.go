@@ -268,9 +268,10 @@ func searchReport(w io.Writer, r *p.VerifyResult) {
 			fmt.Fprintln(w, "     explored: the interpreter takes these steps, and the last one fails")
 		case c.Abstract:
 			fmt.Fprintln(w, "     a step ran a loop as its invariants say: the trace may not be reachable")
+		case c.Broken && strings.HasPrefix(c.What, "invariant "):
+			fmt.Fprintln(w, "     replayed: the interpreter runs these steps to the same states, and the invariant fails in the last")
 		case c.Broken:
-			fmt.Fprintf(w, "     replayed: the interpreter runs these steps to the same states, and the %s fails in the last\n",
-				strings.Fields(c.What)[0])
+			fmt.Fprintln(w, "     replayed: the interpreter runs these steps to the same states, and the last one fails")
 		case c.Replayed && c.Unbroken != "":
 			fmt.Fprintf(w, "     replayed: the interpreter runs these steps to the same states; %s\n", c.Unbroken)
 		case c.Replayed:

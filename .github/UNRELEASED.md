@@ -25,3 +25,7 @@ such as an install script, has none.
   waits for, or the receiver before the ctx in the type of a method expression such as `(*Client).Get`.
 
 ## Docs
+
+## Chores
+
+- `pogo verify`: its proofs about several machines that send each other messages are tested on random programs.

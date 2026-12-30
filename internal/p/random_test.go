@@ -22,8 +22,13 @@ var (
 // pure function without a body about the copies.
 type randomProgram struct {
 	picker
-	b    strings.Builder
-	pure *randomPure
+	b     strings.Builder
+	pure  *randomPure
+	depth int  // of the ifs in a handler
+	marks bool // a machine keeps in at, and announces, each point of a handler that it comes to with n there: 3 * the point + n
+	mark  int  // the points so far
+	inits int  // where a world's init conditions start
+	own   bool // each copy of a world is its own boss
 }
 
 // randomPure is a pure function without a body over the copies: its declaration, conditions that ask it, and statements.
@@ -96,8 +101,12 @@ func (g *randomProgram) stmts(depth int, sends, waits bool) {
 			sends = false
 		case k < 22 && depth > 0 && !sends:
 			fmt.Fprintf(&g.b, "if (%s) { %s } ", g.cond(), g.one("goto S;", "goto T;", "goto T;", "goto U;", "raise halt;"))
-		case k < 23 && g.IntN(12) == 0:
+		case k < 23 && !g.marks && g.IntN(12) == 0:
 			fmt.Fprintf(&g.b, "assert %s; ", g.one("n < 2", "m != peer", "sizeof(ws) < 3", "!(m in ws)"))
+		}
+		if g.marks {
+			fmt.Fprintf(&g.b, "at += (%[1]d + n); announce eAt, %[1]d + n; ", 3*g.mark)
+			g.mark++
 		}
 	}
 	if sends && g.IntN(8) > 0 {
@@ -120,7 +129,7 @@ func (g *randomProgram) state(name, entry string) {
 			fmt.Fprintf(&g.b, "    defer %s;\n", e)
 		default:
 			fmt.Fprintf(&g.b, "    on %s do (m: machine) { var dst: machine; ", e)
-			g.stmts(2, true, true)
+			g.stmts(g.depth, true, true)
 			g.b.WriteString("}\n")
 		}
 	}
@@ -144,7 +153,7 @@ const onceSpec = `spec Once observes eMark, eDone { var who: machine; var n: int
 `
 
 func newRandomProgram(seed uint64) string {
-	g := &randomProgram{picker: picker{rand.New(rand.NewPCG(seed, 0))}} //nolint:gosec // a test's programs
+	g := &randomProgram{picker: picker{rand.New(rand.NewPCG(seed, 0))}, depth: 2} //nolint:gosec // a test's programs
 	g.b.WriteString(`event eA: machine; event eB: machine; event eMark: machine; event eDone: machine; event eStart: (boss: machine, ws: set[machine]);
 spec Live observes eMark, eDone { var who: machine;
   start cold state C { on eMark do (m: machine) { who = m; goto H; } ignore eDone; }
@@ -181,23 +190,51 @@ spec Any observes eMark, eDone {
 	return g.b.String()
 }
 
-// newRandomWorld is for verify: copies that start knowing themselves and at most one other, so of few initial states.
+// newRandomWorld is a random world with an invariant to look for.
 func newRandomWorld(seed uint64) string {
-	g := &randomProgram{picker: picker{rand.New(rand.NewPCG(seed, 2))}} //nolint:gosec // a test's programs
-	g.b.WriteString("event eA: machine; event eB: machine; event eMark: machine; event eDone: machine;\n" + onceSpec + "init-condition Once.n == 0 && Once.who == null;\n")
-	if g.IntN(4) > 0 {
-		g.pure = &randomPures[g.IntN(len(randomPures))]
-		g.b.WriteString(g.one(g.pure.decl...))
+	g := randomWorld(seed, 2, false)
+	fmt.Fprintf(&g.b, "invariant few: forall (w: W) :: %s;\nProof { prove few; prove default; }\n", g.one("w.n < 2", "sizeof(w.ws) < 2", "w.peer == w || w.n < 2", "true"))
+	return g.b.String()
+}
+
+// driver keeps the copies of a marked world busy. Nothing asserts there: a run comes to points in a step that fails, but
+// verify only speaks of the states after a step.
+const driver = `event eAt: int; event eTick; machine D { var w: machine; var v: machine;
+  start state S { entry { send this, eTick; } on eTick do { if ($) { send w, eA, v; } else { send w, eB, v; } send this, eTick; } } }
+`
+
+// randomWorld is for verify: copies that start knowing themselves and at most one other, so of few initial states.
+func randomWorld(seed uint64, depth int, marks bool) *randomProgram {
+	g := &randomProgram{picker: picker{rand.New(rand.NewPCG(seed, 2))}, depth: depth, marks: marks} //nolint:gosec // a test's programs
+	g.b.WriteString("event eA: machine; event eB: machine; event eMark: machine; event eDone: machine;\n")
+	once := ""
+	if !marks {
+		g.b.WriteString(onceSpec)
+		once = "init-condition Once.n == 0 && Once.who == null;\n"
+		if g.IntN(4) > 0 {
+			g.pure = &randomPures[g.IntN(len(randomPures))]
+			g.b.WriteString(g.one(g.pure.decl...))
+		}
 	}
-	fmt.Fprintf(&g.b, "machine W { var n: int; var peer: machine; var boss: machine; var ws: set[machine];\n  start state I { entry { %ssend %s, eA, %s; goto S; } }\n",
+	at, none := "", ""
+	if marks {
+		g.b.WriteString(driver)
+		at, none = " var at: set[int];", " && w.at == default(set[int]);\ninit-condition forall (d: D) :: d.w is W && d.v is W"
+	}
+	fmt.Fprintf(&g.b, "machine W { var n: int; var peer: machine; var boss: machine; var ws: set[machine];%s\n  start state I { entry { %ssend %s, eA, %s; goto S; } }\n", at,
 		g.one("", "announce eMark, this; ", "ws += (boss); "), g.one("this", "peer", "boss"), g.one("this", "peer", "boss"))
 	g.state("S", "")
 	g.state("T", g.one("", "", "entry { if (n == 2) { n = 0; } else { n = n + 1; } }", "entry { announce eDone, this; }"))
 	g.ring()
-	g.b.WriteString("}\ninit-condition forall (w: W) :: w.n == 0 && w.peer == w && w.boss is W && w.ws == default(set[machine]);\n")
-	g.b.WriteString(g.one("init-condition forall (a: W, b: W) :: a.boss == b.boss;\n", "init-condition forall (a: W) :: a.boss == a;\n"))
-	fmt.Fprintf(&g.b, "invariant few: forall (w: W) :: %s;\nProof { prove few; prove default; }\n", g.one("w.n < 2", "sizeof(w.ws) < 2", "w.peer == w || w.n < 2", "true"))
-	return g.b.String()
+	g.b.WriteString("}\n")
+	g.inits = g.b.Len()
+	fmt.Fprintf(&g.b, "%sinit-condition forall (w: W) :: w.n == 0 && w.peer == w && w.boss is W && w.ws == default(set[machine])%s;\n", once, none)
+	if g.own = g.IntN(2) == 1; g.own {
+		g.b.WriteString("init-condition forall (a: W) :: a.boss == a;\n")
+	} else {
+		g.b.WriteString("init-condition forall (a: W, b: W) :: a.boss == b.boss;\n")
+	}
+	return g
 }
 
 // TestVerifySymmetryRandom: on random worlds, verify's search finds the same with one state per renaming as with all.

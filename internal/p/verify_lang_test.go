@@ -1273,6 +1273,15 @@ init-condition forall (a: M) :: a.c == 0;
 Theorem T { invariant zero: forall (a: M) :: a.c == 0; }
 Proof { prove T; }
 `, "n = n + 1;", "c = 5;"},
+	{"what a print shows may fail", `
+machine M {
+    var n: int;
+    start state A {
+        entry { if (n != 0) { print format("{0}", 7 / n); } }
+    }
+}
+Proof { prove default; }
+`, "n != 0", "n != 1"},
 	{"receive in a tail call's argument", `
 event eGo;
 machine M {

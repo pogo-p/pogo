@@ -608,10 +608,8 @@ func (x *exec) stmt1(st *sstate, s Stmt) (fall *sstate, exits []exit) {
 			st.locals[s.local(i)] = x.defaultLocal(t, n, s.Pos)
 		}
 		return st, nil
-	case *PrintStmt: // only its calls matter
-		if callsAny(s.X) {
-			x.expr(st, s.X)
-		}
+	case *PrintStmt: // for its calls, and what may fail in it
+		x.expr(st, s.X)
 		return st, nil
 	case *AssignStmt:
 		x.assign(st, s.LHS, x.asUsed(st, s.RHS, x.v.prog.tys[s.LHS], useAssign, s.LHS))

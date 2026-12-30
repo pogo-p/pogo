@@ -1321,6 +1321,23 @@ Proof P { prove l; }
 	}
 }
 
+// TestVerifyPrintFails: a print whose value can't be computed fails the run, so it fails the proof.
+func TestVerifyPrintFails(t *testing.T) {
+	proof, all := vset("strategy=proof", "timeout=1s"), []string{"check", "-x"}
+	runVariants(t, `
+machine M { var n: int; var s: seq[int]; var a: any; start state S { entry { if (n > 0) { print format("{0}", 7 / n); } } } }
+Proof { prove default; }
+test tc [main=M]: { M };
+`, []variant{
+		{"guarded", "n > 0", "n > 0", proof, 0, "verified"},
+		{"by zero", "n > 0", "n < 1", proof, 1, "not verified"},
+		{"by zero, run", "n > 0", "n < 1", all, 1, "division by zero"},
+		{"index", "n > 0) { print format(\"{0}\", 7 / n)", "n < 1) { print format(\"{0}\", s[n])", proof, 1, "not verified"},
+		{"index, run", "n > 0) { print format(\"{0}\", 7 / n)", "n < 1) { print format(\"{0}\", s[n])", all, 1, "out of range"},
+		{"cast", "7 / n", "a as int", proof, 1, "not verified"},
+	})
+}
+
 // TestVerifyLoopKeepsKind: a Car-typed local a loop sets is still a Car after it, so the repro's eGo, sent to it,
 // goes to a Car with no `best is Car` loop invariant.
 func TestVerifyLoopKeepsKind(t *testing.T) {

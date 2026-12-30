@@ -31,6 +31,8 @@ such as an install script, has none.
 - `pogo verify`: the search no longer goes past an `assume` it can't evaluate, such as one over every int, to a trace that can't happen.
 - `pogo verify`: rules about any `event`, such as `inflight e ==> e is eA`, get the right answer from the search too. In a proof, as in P, a
   `goto` on its way is an event; the search left it out, so it could call a broken rule "model-checked" or show a trace against a true one.
+- `pogo verify`: checks what a `print` shows: a division by zero, an index out of range or a cast that fails there could be in a program
+  called "verified".
 - `pogo check -x`: with `check.fail-on-maxsteps`, a run that is still going at `check.max-steps` is a bug with a trace, not an internal error.
 
 ## Docs

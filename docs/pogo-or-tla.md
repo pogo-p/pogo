@@ -50,9 +50,12 @@ between. That finds bugs which a spec with large steps leaves out, but there are
 
 ## The same results
 
-We took 58 folders of TLA+'s own examples, with 255 checks in all. Translated to P, pogo gives the expected result on 237 of them. Of the
-other 18, which aren't translated, 10 repeat another check, 7 have no rule to check, and one is beyond pogo:
-[a rule about what happens in the end, over logs that only grow](https://github.com/pogo-p/pogo-testcases/blob/main/tlaplus/COMPARISON.md#pogos-limit).
+We took 58 folders of TLA+'s own examples, with 255 checks in all. Translated to P, pogo gives the expected result on 238 of them. The
+other 17 aren't translated: 10 repeat another check, and 7 have no rule to check.
+
+One of the 238 needs a smaller model than TLA+ does. For a rule about what happens in the end, a search has to come back to a state, and
+logs that only grow never do.
+[How pogo checks that one](https://github.com/pogo-p/pogo-testcases/blob/main/tlaplus/COMPARISON.md#a-state-that-only-grows).
 
 The [translations](https://github.com/pogo-p/pogo-testcases/blob/main/tlaplus/README.md) sit beside the original specs. If you know TLA+,
 they are a quick way to learn P.

@@ -1140,6 +1140,29 @@ test t [main=M]: { M };
 	}
 }
 
+// TestVerifyReceiveTrace: verify runs a trace that goes on from a receive, and says so.
+func TestVerifyReceiveTrace(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "wait.p")
+	write(t, src, `event eGo;
+machine M { var n: int;
+  start state S { entry { var k: int; k = 3; send this, eGo; receive { case eGo: { n = k; } } } } }
+init-condition forall (m: M) :: m.n == 0;
+invariant small: forall (m: M) :: m.n < 3;
+Proof { prove small; }
+`)
+	for by, says := range map[string][]string{
+		"explore=1000": {"M(1) in S receives eGo", "explored: the interpreter takes these steps, and the invariant fails"},
+		"explore=0":    {"M(0) in S receives eGo", "replayed: the interpreter runs these steps to the same states, and the invariant fails"},
+	} {
+		out := pogo(t, 1, append(vset("strategy=search", "machines=1", by), src)...)
+		for _, s := range append(says, "invariant small breaks after 2 steps") {
+			if !strings.Contains(out, s) {
+				t.Errorf("%s: no %q in %s", by, s, out)
+			}
+		}
+	}
+}
+
 // TestCheckPureGivesArgument: what a pure function gives back is a copy, so check -x proves nothing by a change to it.
 func TestCheckPureGivesArgument(t *testing.T) {
 	for n, want := range map[string]string{"1": "proven: every schedule", "2": "assertion failed"} {

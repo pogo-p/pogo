@@ -262,8 +262,8 @@ func (x *explorer) canonical() uint64 {
 	return maphash.Bytes(x.seed, c.b)
 }
 
-// machineHash hashes machine or monitor n's state and variables, each machine in them renamed by ren; a variable
-// holding none keeps the hash add gave it.
+// machineHash hashes machine or monitor n's state and variables, and what it goes on with in a receive, each machine in
+// them renamed by ren; a variable holding none keeps the hash add gave it.
 func (x *explorer) machineHash(n int, m *machine, ren []int) uint64 {
 	f := &x.fp
 	f.msg = appendString(f.msg[:0], m.state.Name)
@@ -275,6 +275,7 @@ func (x *explorer) machineHash(n int, m *machine, ren []int) uint64 {
 		}
 		f.msg = binary.LittleEndian.AppendUint64(f.msg, h)
 	}
+	f.msg = m.appendWait(f.msg, ren)
 	return maphash.Bytes(x.seed, f.msg)
 }
 

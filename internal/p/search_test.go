@@ -187,12 +187,12 @@ Proof { prove T; }
 	}
 	var steps []int
 	for _, c := range res.Counterexamples {
-		if c.What == "assertion" {
+		if c.What == "assertion" && c.Broken {
 			steps = append(steps, len(c.Steps)-1)
 		}
 	}
 	if !slices.Equal(steps, []int{2}) {
-		t.Errorf("assertion traces of %v steps, want one of 2; counterexamples %+v", steps, res.Counterexamples)
+		t.Errorf("replayed assertion traces of %v steps, want one of 2; counterexamples %+v", steps, res.Counterexamples)
 	}
 }
 

@@ -246,7 +246,7 @@ func (c *closedRun) key(o *closedOut) string {
 	}
 	write(o.vars)
 	if fr := o.head; fr != nil {
-		c.forget(fr)
+		c.reads.forget(fr)
 		fmt.Fprintf(&b, "%d@%d:", fr.code.id, fr.pc)
 		write(fr.locals)
 		for i := range fr.iters {
@@ -259,16 +259,6 @@ func (c *closedRun) key(o *closedOut) string {
 	}
 	write([]Value{o.val})
 	return b.String()
-}
-
-// forget clears the locals of fr that aren't read from where it is on.
-func (c *closedRun) forget(fr *frame) {
-	w := c.reads.alone(fr.code)
-	for i := range fr.locals {
-		if !w.need[fr.pc].has(w.local(i)) {
-			fr.locals[i] = nil
-		}
-	}
 }
 
 // holdsCollection says v is or holds a set or map, which formats in its elements' order.

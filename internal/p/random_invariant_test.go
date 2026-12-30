@@ -204,8 +204,7 @@ func (g *randomProgram) running(copies int) string {
 }
 
 // TestRandomPoints: in random worlds, verify proves of no point in a handler, with the n it has there, that machines never
-// come to it where a run of check does. Few steps come to each, so a proof that leaves a step out is found out. Unlike the
-// explicit search, check runs receives.
+// come to it where a run of check does. Few steps come to each, so a proof that leaves a step out is found out.
 func TestRandomPoints(t *testing.T) {
 	t.Parallel()
 	const enough = 10 // points come to in a world where something happens

@@ -40,7 +40,10 @@ func frontierState() *xstate {
 		}
 	}
 	msg, other := message{to: 2, ev: event{"e", m}, n: 4}, message{to: 1, ev: event{"e", IntV(3)}, n: 5}
-	return &xstate{ms: []xmachine{{s1, vals, hs}, {s2, nil, nil}},
+	caller := &frame{code: &code{id: 1}, pc: 300, to: -1, locals: []Value{nil, m},
+		iters: []eachOf{{elems: []Value{IntV(5), IntV(5)}, set: true}, {elems: []Value{MachineV{1, "M"}}}}} // values may repeat
+	wait := waiting{[]*frame{caller, {code: &code{id: 2}, to: 1}}, crossing{passing, s2, IntV(4), &FunDecl{Name: "f"}}}
+	return &xstate{ms: []xmachine{{s1, vals, hs, wait}, {state: s2, wait: waiting{frames: []*frame{caller}}}},
 		sent: []message{msg, {1, event{"halt", Null}, -1}}, flying: []message{other, msg}, flown: []int{1},
 		pending: map[int]goingTo{1: {s2, IntV(7)}, 2: {s1, nil}}, count: 9}
 }
@@ -51,7 +54,7 @@ func TestStateCodec(t *testing.T) {
 	want := frontierState()
 	refs := &stateRefs{ids: map[any]uint64{}}
 	w, r := newStateCodec(refs), newStateCodec(refs)
-	small := &xstate{ms: []xmachine{{want.ms[1].state, nil, nil}, {want.ms[0].state, nil, nil}}}
+	small := &xstate{ms: []xmachine{{state: want.ms[1].state}, {state: want.ms[0].state}}}
 	got := &xstate{}
 	for _, st := range []*xstate{small, want, small, want} { // the scratch grows, then shrinks, then grows
 		r.state(got, w.append(nil, st)[4:], len(st.ms))

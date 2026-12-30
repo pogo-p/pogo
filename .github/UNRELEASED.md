@@ -14,6 +14,8 @@ such as an install script, has none.
 - `pogo lint`, `pogo check`, `pogo verify`: warn of a P state that is never entered though a `goto` leads to it, such as two states that
   only go to each other.
 - `pogo verify`: short proofs finish about a second sooner: checking that P's start satisfies the init conditions rarely runs out its time.
+- `pogo verify`: the search for a counterexample goes on past a `receive`, and the traces through one are replayed instead of marked
+  "NOT REPLAYED".
 
 ## Bug fixes
 

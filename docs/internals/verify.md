@@ -145,7 +145,7 @@ What each step of [how it works](../how-verify-works.md#from-p-to-a-question) do
    elements than the search's bound), are unchecked. A variable no init condition mentions, or a pure function
    without a body, gives endless initial states: the stop says which; constrain history variables in the init
    conditions. It still exits 1. A search stopped early (`verify.explore`, a machine created, a
-   `receive`, a spec that halts, a choice it can't enumerate, an invariant the interpreter can't evaluate) checks nothing.
+   spec that halts, a choice it can't enumerate, an invariant the interpreter can't evaluate) checks nothing.
 
 What each step leaves out to be fast: [the list](#what-verify-leaves-out).
 
@@ -337,10 +337,11 @@ gives up, or once smaller worlds have a trace for everything it could break: the
 The explicit search finds the shortest traces and takes every message in flight and every outcome of each `$` and
 `choose`. Entering a state without entry code is no step of it: that step changes nothing an invariant can read and
 commutes with every other, so only its orders are left out. Its traces don't list that step; the unrolling's do, so the
-two can count one trace's steps differently. A quantifier the interpreter can't range over (an int without a domain
-where the body can be false: a bound like `0 <= i && i + 1 < n` or `i in s` before the `==>`, under a `!`, or a side of
-a `==` of bools) leaves that invariant to the solver, and the report says so. A world it covered entirely isn't
-unrolled.
+two can count one trace's steps differently. A machine in a `receive` waits as in `check`: where it is in its code, in the
+functions it is in too, is a part of the state, with the locals still read from there on. A quantifier the interpreter
+can't range over (an int without a domain where the body can be false: a bound like `0 <= i && i + 1 < n` or `i in s`
+before the `==>`, under a `!`, or a side of a `==` of bools) leaves that invariant to the solver, and the report says so.
+A world it covered entirely isn't unrolled.
 
 Replay: the search uses the proofs' encoding, so each trace's steps are run in the interpreter from the model's first
 state and must reach each of the model's states; the report says where they part (the encoding or the trace reader is

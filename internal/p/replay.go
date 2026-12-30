@@ -382,11 +382,14 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 			panic(rec)
 		}
 	}()
-	if h.wait != nil {
-		return "it resumes a receive"
-	}
 	if m.state != h.s {
 		return fmt.Sprintf("the machine is in %s", m.state.Name)
+	}
+	switch waits := m.park == receiving; {
+	case waits && h.wait == nil:
+		return "it waits in a receive"
+	case !waits && h.wait != nil:
+		return "it resumes a receive that no step came to"
 	}
 	rp.ran[m.id] = true
 	_, entering := rp.pending[m.id]
@@ -411,7 +414,13 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 			return "it takes " + evString(want.ev) + ", which isn't in flight to it"
 		}
 		rp.flying = slices.Delete(rp.flying, i, i+1)
-		if h.s.On[h.ev].Kind != Defer {
+		switch {
+		case h.wait != nil:
+			if !m.frames[len(m.frames)-1].waitsFor(h.ev) {
+				return "it takes " + evString(want.ev) + ", which its receive doesn't"
+			}
+			m.receives(want.ev)
+		case h.s.On[h.ev].Kind != Defer:
 			m.reacts(want.ev, Pos{})
 		}
 	}

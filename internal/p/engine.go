@@ -93,6 +93,14 @@ func (s *spares) clone(fr *frame) *frame {
 	return c
 }
 
+// cloneAll appends clones of frs to out.
+func (s *spares) cloneAll(out, frs []*frame) []*frame {
+	for _, fr := range frs {
+		out = append(out, s.clone(fr))
+	}
+	return out
+}
+
 // getMachine is a machine with nothing of an earlier one but its room and its name.
 func (s *spares) getMachine() *machine {
 	n := len(s.machines)
@@ -249,6 +257,17 @@ func (m *machine) abandon() {
 	}
 	clear(m.scratch)
 	m.frames, m.move, m.scratch = m.frames[:0], crossing{}, m.scratch[:0]
+}
+
+// waitsFor says the receive that fr stopped in takes event ev.
+func (fr *frame) waitsFor(ev string) bool {
+	return fr.code.ins[fr.pc].cases.waiting[ev] != nil
+}
+
+// receives hands m, waiting in a receive that takes it, event ev, for goOn to go on with: a replay's messages aren't in inboxes.
+func (m *machine) receives(ev event) {
+	m.inbox, m.at = append(m.inbox[:0], ev), 1
+	m.park, m.stopped = unstarted, false
 }
 
 // drop ends the handler for a goto or raise in it.

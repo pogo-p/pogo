@@ -121,6 +121,16 @@ func (l *deadVars) alone(c *code) *reading {
 	return w
 }
 
+// forget clears the locals of fr that aren't read from where it is on.
+func (l *deadVars) forget(fr *frame) {
+	w := l.alone(fr.code)
+	for i := range fr.locals {
+		if !w.need[fr.pc].has(w.local(i)) {
+			fr.locals[i] = nil
+		}
+	}
+}
+
 // state adds what s's code reads to s.reads and s.readsIn.
 func (l *deadVars) state(s *StateDecl) {
 	waits := slices.Clone(s.reads)

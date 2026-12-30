@@ -66,7 +66,7 @@ first `NOT INDUCTIVE`. The `FAIL` and `unknown` lines above them are often the s
 | `unknown` | the solver couldn't decide, most often as a fact is missing | `pogo verify --dev --probe`, which suggests one |
 | `hint: proved when assuming ...` | this fact would complete the proof | add it, if it's true |
 | `replayed`, `explored` | pogo ran those steps, and they are real | trust them |
-| `NOT REPLAYED, the trace may be wrong` | pogo couldn't run the steps to confirm them, for example as one receives an event inside a handler | read them yourself, or look for the bug with `pogo check` |
+| `NOT REPLAYED, the trace may be wrong` | pogo couldn't run the steps to confirm them, for example as a machine halts in one | read them yourself, or look for the bug with `pogo check` |
 | `premise ... is used but no proof proves it` | something relies on an invariant that isn't proved yet | fix that invariant first |
 | `never receives eGranted in Free` | the proof can't rule out that this event arrives in this state | say who gets which event, as `toClient` does in the [lock's proof](../examples/p/lock/proof.p) |
 | `the target isn't null` | the proof can't rule out a send to nobody | say that the variable is set |

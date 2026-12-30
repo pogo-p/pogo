@@ -35,7 +35,19 @@ type xmachine struct {
 	state *StateDecl
 	vals  []Value  // its variables, by slot
 	hs    []uint64 // each variable's hash in add, nil if the state wasn't added
+	wait  waiting  // in a receive
 }
+
+// waiting is what a machine in a receive goes on with; no frames: it isn't in one.
+type waiting struct {
+	frames []*frame
+	move   crossing
+}
+
+func (w *waiting) in() bool { return len(w.frames) > 0 }
+
+// takes says the receive takes event ev.
+func (w *waiting) takes(ev string) bool { return w.frames[len(w.frames)-1].waitsFor(ev) }
 
 // xstate is a concrete state. The search holds the initial one and those being expanded; a level's are encoded.
 type xstate struct {
@@ -118,6 +130,7 @@ type explorer struct {
 	failure   *failing        // the last step's, if it failed
 	reported  map[string]bool // the failures found, by Counterexample.key
 	fp        fingerprinting
+	reads     map[*MachineDecl]*deadVars // what machines in a receive still read
 	codec     *stateCodec
 	enc, dec  xstate    // expandPart's scratch: the new state being encoded, the one being expanded
 	sym       *symmetry // the machines renaming may swap; nil: none
@@ -203,7 +216,7 @@ func (v *verifier) explore(ctx context.Context, bin string, w world, invs []*Inv
 	}
 	x := &explorer{v: v, kinds: kinds, seen: &seenShards{}, ws: make([]*explorer, bnd.workers), seed: maphash.MakeSeed(), bounds: bnd, b: b,
 		codec:    newStateCodec(&stateRefs{ids: map[any]uint64{}}),
-		reported: map[string]bool{}}
+		reported: map[string]bool{}, reads: map[*MachineDecl]*deadVars{}}
 	ints := IntRange{0, len(kinds) - 1}
 	apps, unlisted := v.pureApps(kinds, ints.Lo, ints.Hi, false) // an unsupported type: values read one by one
 	x.pures = v.newPureWorlds(apps, kinds, ints, 1)              // the same applications for every initial state
@@ -405,7 +418,7 @@ func (x *explorer) start(s *smt.Solver, u *unrolling) (pin term, skip bool, err 
 		w := x
 		if i > 0 {
 			w = &explorer{v: x.v, kinds: x.kinds, seen: x.seen, seed: x.seed, bounds: x.bounds, b: x.b, codec: newStateCodec(x.codec.all),
-				sym: x.sym, probe: x.probe}
+				sym: x.sym, probe: x.probe, reads: map[*MachineDecl]*deadVars{}}
 		}
 		tys := map[Type]*ty{} // quantifier domains look types up on every evaluation
 		tyOf := func(t Type) *ty {
@@ -859,7 +872,8 @@ type action struct {
 	id, at int // at -1: entering
 }
 
-// actions are the steps from st: a pending entry, else each distinct message in flight to the machine; none if it halted.
+// actions are the steps from st: a pending entry, else each distinct message in flight to the machine that its receive takes, if
+// it is in one; none if it halted.
 func (x *explorer) actions(st *xstate) []action {
 	var out []action
 	for _, m := range x.r.machines {
@@ -869,8 +883,10 @@ func (x *explorer) actions(st *xstate) []action {
 			}
 			continue
 		}
+		wait := &st.ms[m.id-1].wait
 		for i, msg := range st.flying {
-			if msg.to == m.id && !slices.ContainsFunc(st.flying[:i], func(o message) bool { return sameContent(o, msg) }) {
+			if msg.to == m.id && (!wait.in() || wait.takes(msg.ev.name)) &&
+				!slices.ContainsFunc(st.flying[:i], func(o message) bool { return sameContent(o, msg) }) {
 				out = append(out, action{id: m.id, at: i})
 			}
 		}
@@ -888,7 +904,11 @@ func (x *explorer) describe(st *xstate, a action) string {
 	if a.at < 0 {
 		return fmt.Sprintf("%s enters %s", m, st.pending[m.id].s.Name)
 	}
-	return fmt.Sprintf("%s in %s takes %s", m, st.ms[a.id-1].state.Name, evString(st.flying[a.at].ev))
+	from, does := &st.ms[a.id-1], "takes"
+	if from.wait.in() {
+		does = "receives"
+	}
+	return fmt.Sprintf("%s in %s %s %s", m, from.state.Name, does, evString(st.flying[a.at].ev))
 }
 
 // take runs a in the restored state: whether there is a next state (not when the state doesn't handle the message, or
@@ -916,7 +936,9 @@ func (x *explorer) take(a action) (next bool, why string) {
 		m.start(e.s.Entry, Copy(e.arg)) // the saved states share it
 	} else {
 		ev := x.rp.flying[a.at].ev // restore kept from's order
+		waits := m.park == receiving
 		switch t := m.state.On[ev.name]; {
+		case waits: // actions gives only what its receive takes
 		case t != nil && t.Kind == Defer, t == nil && ev.name == haltEvent:
 			return false, ""
 		case t == nil: // reacts fails on it, as P does
@@ -924,22 +946,50 @@ func (x *explorer) take(a action) (next bool, why string) {
 		}
 		x.rp.flying = slices.Delete(x.rp.flying, a.at, a.at+1)
 		ev.payload = Copy(ev.payload) // the saved states share it
-		m.reacts(ev, Pos{})
+		if waits {
+			m.receives(ev)
+		} else {
+			m.reacts(ev, Pos{})
+		}
 	}
-	if m.goOn(); m.park == dead {
+	switch m.goOn(); m.park {
+	case dead:
 		x.rp.pending[m.id] = goingTo{s: halted}
+	case receiving:
+		x.waits(m)
+	case unstarted, preempted, turning, idle:
 	}
 	return true, ""
+}
+
+// waits clears the locals that m, now in a receive, won't read again. A choice of the step in one that is left counts as read.
+func (x *explorer) waits(m *machine) {
+	reads := x.reads[m.decl]
+	if reads == nil {
+		reads = newDeadVars(x.v.prog, m.decl, proving)
+		x.reads[m.decl] = reads
+	}
+	for _, fr := range m.frames {
+		reads.forget(fr)
+		for slot, v := range fr.locals {
+			x.rp.settle(fr, slot, v != nil)
+		}
+	}
 }
 
 // snapshot is the run's state; hashed: add ran in it, and its variables' hashes are kept for its successors'.
 func (x *explorer) snapshot(hashed bool) *xstate {
 	st := &xstate{}
 	x.snapshotInto(st, hashed)
+	for i := range st.ms {
+		w := &st.ms[i].wait
+		w.frames = x.r.cloneAll(nil, w.frames)
+	}
 	return st
 }
 
-// snapshotInto puts the run's state in st, reusing its slices: a worker's scratch state, encoded before the next step.
+// snapshotInto puts the run's state in st, reusing its slices: a worker's scratch state, encoded before the next step, as
+// it shares the frames of machines in a receive.
 func (x *explorer) snapshotInto(st *xstate, hashed bool) {
 	st.ms, st.count = st.ms[:0], x.rp.count
 	clear(st.pending)
@@ -962,7 +1012,10 @@ func (x *explorer) snapshotInto(st *xstate, hashed bool) {
 		for _, v := range m.vars {
 			vals = append(vals, Copy(v))
 		}
-		xm := xmachine{m.state, vals[lo:len(vals):len(vals)], nil}
+		xm := xmachine{state: m.state, vals: vals[lo:len(vals):len(vals)]}
+		if m.park == receiving {
+			xm.wait = waiting{m.frames, m.move}
+		}
 		if hashed {
 			hs = append(hs, x.fp.vh[n]...)
 			xm.hs = hs[lo:len(hs):len(hs)]
@@ -989,9 +1042,14 @@ func (x *explorer) snapshotInto(st *xstate, hashed bool) {
 func (x *explorer) restore(st *xstate) {
 	for n, m := range x.machines() {
 		xm := &st.ms[n]
-		m.state, m.park = xm.state, unstarted // it may have halted in another state's step
+		m.state, m.park, m.stopped = xm.state, unstarted, false // it may have halted or waited in another state's step
 		setValues(m.vars, xm.vals)
 		m.abandon()
+		if w := &xm.wait; w.in() {
+			m.park, m.move = receiving, w.move
+			Copy(m.move.payload)
+			m.frames = x.r.cloneAll(m.frames, w.frames)
+		}
 	}
 	x.rp.sent, x.rp.flying = append(x.rp.sent[:0], st.sent...), append(x.rp.flying[:0], st.flying...)
 	if x.rp.pending == nil {
@@ -1031,6 +1089,7 @@ func (x *explorer) add(from *xstate) bool {
 		for _, h := range vh {
 			b = binary.LittleEndian.AppendUint64(b, h)
 		}
+		b = m.appendWait(b, nil)
 	}
 	f.b = b
 	if x.sym != nil && x.probe == nil {
@@ -1045,6 +1104,15 @@ func (x *explorer) add(from *xstate) bool {
 		x.probe.note(isNew, altNew, x.v.threshold)
 	}
 	return isNew
+}
+
+// appendWait encodes what m goes on with if it is in a receive, each machine renamed by ren (nil: as it is).
+func (m *machine) appendWait(b []byte, ren []int) []byte {
+	if m.park == receiving {
+		b = m.appendPlace(append(b, 'w'))
+		m.eachHeld(false, func(v Value) { b = appendValueAs(b, v, ren) }) // waits cleared those not read
+	}
+	return b
 }
 
 var collecting sync.Mutex

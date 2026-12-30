@@ -32,9 +32,7 @@ func (m *machine) moves() {
 	}
 	m.lent = false
 	m.vars = shareClone(m.vars)
-	for i, fr := range m.frames {
-		m.frames[i] = m.r.clone(fr)
-	}
+	m.frames = m.r.cloneAll(m.frames[:0], m.frames)
 	Copy(m.move.payload)
 }
 

@@ -561,7 +561,7 @@ func (m *machine) appendPlace(b []byte) []byte {
 	if mv := &m.move; mv.phase != handling {
 		b = appendInt(b, mv.to.part)
 		if mv.with != nil {
-			b = appendInt(append(b, 'w'), mv.with.code[checking].id)
+			b = appendInt(append(b, 'w'), mv.with.code[m.r.mode].id)
 		}
 	}
 	b = appendString(b, m.out.ev.name)
@@ -583,11 +583,18 @@ func (m *machine) eachOwn(f func(Value)) {
 		return
 	}
 	m.eachVar(f)
-	if !m.park.paused() {
-		return
+	if m.park.paused() {
+		m.eachHeld(reduce, f)
 	}
+}
+
+// eachHeld calls f with the values m goes on with in the middle of a step; reduce: only those that may still be read.
+func (m *machine) eachHeld(reduce bool, f func(Value)) {
 	for i, fr := range m.frames {
-		w := m.reading(i)
+		var w *reading
+		if reduce {
+			w = m.reading(i)
+		}
 		for j, v := range fr.locals {
 			if i+1 < len(m.frames) && m.frames[i+1].to == j { // the call sets it
 				continue

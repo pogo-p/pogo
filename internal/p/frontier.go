@@ -153,7 +153,7 @@ func (l *level) close() {
 }
 
 // stateRefs is what states refer to by number, shared by a world's workers: state declarations, tuples' field names,
-// machine references, enums, foreign values. It only grows, by the distinct ones.
+// machine references, enums, foreign values, code. It only grows, by the distinct ones.
 type stateRefs struct {
 	mu   sync.Mutex
 	ids  map[any]uint64
@@ -234,12 +234,19 @@ func (c *stateCodec) append(b []byte, st *xstate) []byte {
 	b = append(b, 0, 0, 0, 0)
 	for i := range st.ms {
 		m := &st.ms[i]
-		b = binary.AppendUvarint(b, c.id(m.state))
+		at := c.id(m.state) << 1
+		if m.wait.in() {
+			at |= 1
+		}
+		b = binary.AppendUvarint(b, at)
 		b = binary.AppendUvarint(b, uint64(len(m.vals)))
 		for j, v := range m.vals {
 			if b = c.value(b, v); flag(v) != nil { // add reuses only a collection's hash
 				b = binary.LittleEndian.AppendUint64(b, m.hs[j])
 			}
+		}
+		if m.wait.in() {
+			b = c.waiting(b, &m.wait)
 		}
 	}
 	b = c.messages(b, st.flying)
@@ -255,6 +262,22 @@ func (c *stateCodec) append(b []byte, st *xstate) []byte {
 	b = binary.AppendVarint(b, st.count)
 	binary.LittleEndian.PutUint32(b[start:], uint32(len(b)-start-4)) //nolint:gosec // a state's size fits
 	return b
+}
+
+func (c *stateCodec) waiting(b []byte, w *waiting) []byte {
+	b = binary.AppendUvarint(b, uint64(len(w.frames)))
+	for _, fr := range w.frames {
+		b = binary.AppendUvarint(binary.AppendUvarint(b, c.id(fr.code)), uint64(fr.pc)) //nolint:gosec // an index
+		b = c.values(binary.AppendVarint(b, int64(fr.to)), fr.locals)
+		b = binary.AppendUvarint(b, uint64(len(fr.iters)))
+		for i := range fr.iters {
+			it := &fr.iters[i]
+			b = c.values(c.value(b, BoolV(it.set)), it.elems[it.next:])
+		}
+	}
+	mv := &w.move
+	b = binary.AppendUvarint(append(b, byte(mv.phase)), c.id(mv.to)) // nil too
+	return c.value(binary.AppendUvarint(b, c.id(mv.with)), mv.payload)
 }
 
 func (c *stateCodec) messages(b []byte, msgs []message) []byte {
@@ -322,7 +345,8 @@ func (c *stateCodec) state(st *xstate, enc []byte, machines int) *xstate {
 	st.ms, st.vals, st.hs, st.flown = resize(st.ms, machines), st.vals[:0], st.hs[:0], nil
 	for i := range st.ms {
 		m := &st.ms[i]
-		m.state, _ = c.val(d.uint()).(*StateDecl)
+		at := d.uint()
+		m.state, _ = c.val(at >> 1).(*StateDecl)
 		lo := len(st.vals)
 		for range d.uint() {
 			v, h := d.value(), uint64(0)
@@ -332,6 +356,9 @@ func (c *stateCodec) state(st *xstate, enc []byte, machines int) *xstate {
 			st.vals, st.hs = append(st.vals, v), append(st.hs, h)
 		}
 		m.vals, m.hs = st.vals[lo:len(st.vals):len(st.vals)], st.hs[lo:len(st.hs):len(st.hs)] // an append may move them: still right
+		if m.wait = (waiting{}); at&1 == 1 {
+			m.wait = d.waiting()
+		}
 	}
 	st.flying = d.messages(st.flying[:0])
 	st.sent = st.sent[:0]
@@ -370,6 +397,26 @@ func (d *decoder) fixed() uint64 {
 	v := binary.LittleEndian.Uint64(d.b)
 	d.b = d.b[8:]
 	return v
+}
+
+func (d *decoder) waiting() waiting {
+	w := waiting{frames: make([]*frame, d.uint())}
+	for i := range w.frames {
+		fr := &frame{}
+		fr.code, _ = d.c.val(d.uint()).(*code)
+		fr.pc, fr.to, fr.locals = int(d.uint()), int(d.int()), d.values() //nolint:gosec // an index
+		for range d.uint() {
+			set := d.value() == BoolV(true)
+			fr.iters = append(fr.iters, eachOf{elems: d.values(), set: set})
+		}
+		w.frames[i] = fr
+	}
+	mv := &w.move
+	mv.phase, d.b = phase(d.b[0]), d.b[1:]
+	mv.to, _ = d.c.val(d.uint()).(*StateDecl)
+	mv.with, _ = d.c.val(d.uint()).(*FunDecl)
+	mv.payload = d.value()
+	return w
 }
 
 // messages appends the messages to out.

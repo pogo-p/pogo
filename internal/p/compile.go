@@ -512,13 +512,7 @@ func (c *compiler) loop(body Stmt, each bool) *jumps {
 }
 
 func (c *compiler) receive(s *ReceiveStmt) {
-	if c.mode == proving {
-		c.do(nil, func(m *machine, _ *frame) {
-			m.unclosed(s.Pos, "it receives")
-			panic(replayStop("it receives"))
-		})
-		return
-	}
+	c.closedStops(s.Pos, "it receives")
 	cs := &cases{waiting: map[string]*FunDecl{}, at: map[*FunDecl]int{}}
 	for _, x := range s.Cases {
 		for _, e := range x.Events {

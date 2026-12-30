@@ -199,7 +199,7 @@ machine Main {
 		{Schedules: 5, MaxSteps: 50, FailOnMaxSteps: true, Scheduler: p.Scheduler{Kind: p.SchedPCT, N: 2}},
 		{MaxSteps: 50, FailOnMaxSteps: true, Exhaustive: true}} {
 		r := prog.Check(t.Context(), tc, o)
-		if r.Bug == nil || !strings.Contains(r.Bug.Msg, "(check.fail-on-maxsteps)") || len(r.Bug.Trace) == 0 {
+		if r.Bug == nil || r.Bug.Internal || !strings.Contains(r.Bug.Msg, "(check.fail-on-maxsteps)") || len(r.Bug.Trace) == 0 {
 			t.Fatalf("%+v: %+v", o, r)
 		}
 		if !o.Exhaustive {

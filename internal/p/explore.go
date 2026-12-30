@@ -304,7 +304,7 @@ func (r *run) schedule(maxSteps int) {
 		}
 	}
 	r.cut = true
-	r.endless(fmt.Sprintf("it was still running after %d steps", maxSteps))
+	r.endless(fmt.Sprintf("it was still running after %d steps", r.steps))
 }
 
 // endless makes a schedule that may never end a bug, with check.fail-on-maxsteps; why is how it showed.

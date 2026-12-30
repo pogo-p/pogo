@@ -356,6 +356,10 @@ func TestFlags(t *testing.T) {
 		t.Fatalf("check.fail-on-maxsteps: exit %d: %s", code, out.String())
 	}
 	out.Reset()
+	if code := run(t.Context(), set([]string{"check", "-x", long}, "check.fail-on-maxsteps=true", "check.max-steps=20"), &out, &errb); code != 1 || !strings.Contains(out.String(), "BUG ") || !strings.Contains(out.String(), "still running after") {
+		t.Fatalf("check -x, check.fail-on-maxsteps: exit %d: %s", code, out.String())
+	}
+	out.Reset()
 	if code := run(t.Context(), set([]string{"check", ping}, "check.timeout=1s", "check.schedules=1000000000", "check.max-steps=20"), &out, &errb); code != 0 || !strings.Contains(out.String(), "then the timeout") {
 		t.Fatalf("check.timeout: exit %d: %s", code, out.String())
 	}

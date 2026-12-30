@@ -1020,7 +1020,11 @@ func (s *search) work() {
 			sat.count(r)
 			act.count(r)
 			if r.bug != nil {
-				s.halt(s.replay(values(nil, d.trail), d.seed, r.bug, r.steps+1, 0))
+				most := r.steps
+				if !r.cut { // the last step failed, and doesn't count yet
+					most++
+				}
+				s.halt(s.replay(values(nil, d.trail), d.seed, r.bug, most, 0))
 				break
 			}
 			if s.hungry.Load() || s.o.shares {

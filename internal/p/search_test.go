@@ -129,6 +129,68 @@ Proof { prove T; }
 	}
 }
 
+// TestVerifyGotoIsAnEvent: to a proof, as in P, a goto on its way is an event of no kind. The interpreter doesn't range over those,
+// so it leaves the rules that one could decide to the solver, whose traces name it.
+func TestVerifyGotoIsAnEvent(t *testing.T) {
+	for _, tc := range []struct {
+		rule   string
+		ranges bool // the explicit search evaluates it
+		trace  bool
+	}{
+		{"forall (e: event) :: inflight e ==> e is eA", false, true},
+		{"forall (e: event, f: event) :: inflight e && inflight f ==> e == f", false, true},
+		{"forall (m: M) :: m.n == 1 || exists (e: event) :: inflight e && e targets m", false, false},
+		{"forall (e: event) :: inflight e && !(e is eA) ==> e is eB", false, true},
+		{"forall (e: event) :: inflight e ==> !(e is eB)", true, false},
+		{"forall (e: event, m: M) :: inflight e && e targets m && (e is eA || e is eB) ==> m is S", true, false},
+		{"forall (e: event) :: inflight e ==> forall (m: M) :: e is eA && e targets m ==> m is S", true, false},
+		{"forall (m: M) :: m.n == 0 || exists (e: event) :: sent e && e is eA && e targets m", true, false},
+		{"forall (e: event) :: inflight e ==> !(e is eA)", true, true},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			t.Parallel()
+			prog, err := parse(t, `event eA; event eB;
+machine M { var n: int; start state S { entry { send this, eA; n = 1; } on eA do {} ignore eB; } }
+init-condition forall (m: M) :: m.n == 0;
+invariant rule: `+tc.rule+";\nProof { prove rule; }\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := prog.Verify(t.Context(), p.VerifyOptions{Workers: 2, Timeout: 5 * time.Second, Machines: 2, Depth: 2,
+				Messages: 1, SearchTimeout: searchTime, Explore: 1000, Strategy: p.StrategySearch})
+			if err != nil {
+				t.Fatal(err)
+			}
+			left := slices.ContainsFunc(res.Search.Unexplored, func(u string) bool { return strings.Contains(u, " may be a goto on its way") })
+			if left == tc.ranges || left && res.Exhausted {
+				t.Errorf("left to the solver: %v, model-checked %v, want %v; %+v", left, res.Exhausted, !tc.ranges, res.Search)
+			}
+			if traced := len(res.Counterexamples) > 0; traced != tc.trace || traced && !res.Counterexamples[0].Broken {
+				t.Errorf("want a trace: %v; %+v", tc.trace, res.Counterexamples)
+			}
+		})
+	}
+}
+
+// TestVerifyEventDecides: where a sent event settles what is said about any event, no goto matters, and the explicit search goes on.
+func TestVerifyEventDecides(t *testing.T) {
+	c := oneTrace(t, `event eA;
+machine M {
+    var n: int;
+    start state S {
+        entry { send this, eA; }
+        on eA do { assert exists (e: event) :: sent e && e targets this; n = n + 1; if (n < 9) { send this, eA; } }
+    }
+}
+init-condition forall (m: M) :: m.n == 0;
+invariant few: forall (m: M) :: m.n < 8;
+Proof { prove few; }
+`, p.VerifyOptions{Workers: 2, Timeout: 2 * time.Second, Machines: 1, Depth: 1, Messages: 1, SearchTimeout: searchTime, Explore: 1000})
+	if c != nil && !c.Explicit {
+		t.Errorf("counterexample %+v, want the explicit search's", c)
+	}
+}
+
 // TestVerifySearchAssertion: a trace that breaks an assertion replays up to it and fails there in the interpreter, and
 // no trace or induction step runs past a failed assertion (a P run stops there): x never reaches 3.
 func TestVerifySearchAssertion(t *testing.T) {

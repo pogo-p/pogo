@@ -157,6 +157,10 @@ func (m *machine) quant(fr *frame, e *QuantExpr, body holds, i int) bool {
 			return e.Exists
 		}
 	}
+	if t := m.r.replay.ty(b.Type); t.kind == kEvent && t.name == "" && gotoDecides(e, b.Name) {
+		panic(proofOnly(fmt.Sprintf("%s: %s may be a goto on its way, as in P, and the interpreter can't range over those; name its events "+
+			"(%s is ...) if you don't mean them", e.Pos, b.Name, b.Name)))
+	}
 	return !e.Exists
 }
 
@@ -568,6 +572,48 @@ func onlySent(e *QuantExpr, name string) bool {
 		return guarded(body)
 	}
 	return guarded(bin.X)
+}
+
+// gotoDecides is whether a goto on its way as e's event variable name, where domain has only the sent ones, could settle e.
+func gotoDecides(e *QuantExpr, name string) bool {
+	harmless := 1 // the body of a forall is true for it, an exists' false
+	if e.Exists {
+		harmless = -1
+	}
+	return ofGoto(e.Body, name) != harmless && onlySent(e, name)
+}
+
+// ofGoto is x, true (1) or false (-1), when event variable name is a goto, which in P's proofs is an event of no kind; 0 if it depends
+// on more.
+func ofGoto(x Expr, name string) int {
+	switch x := x.(type) {
+	case *TestExpr:
+		if isBound(x.X, name) && x.Event != "" {
+			return -1
+		}
+	case *UnaryExpr:
+		if x.Op == "!" {
+			return -ofGoto(x.X, name)
+		}
+	case *QuantExpr:
+		if slices.ContainsFunc(x.Bound, func(b Param) bool { return b.Name == name }) {
+			return 0
+		}
+		if x.Exists { // true only if there is something to range over
+			return min(ofGoto(x.Body, name), 0)
+		}
+		return max(ofGoto(x.Body, name), 0)
+	case *BinaryExpr:
+		switch x.Op {
+		case "&&":
+			return min(ofGoto(x.X, name), ofGoto(x.Y, name))
+		case "||":
+			return max(ofGoto(x.X, name), ofGoto(x.Y, name))
+		case opImplies:
+			return max(-ofGoto(x.X, name), ofGoto(x.Y, name))
+		}
+	}
+	return 0
 }
 
 // monitorOf is spec d's monitor.

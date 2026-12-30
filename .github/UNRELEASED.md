@@ -29,9 +29,12 @@ such as an install script, has none.
 - `pogo verify`: no longer says "model-checked" of some broken rules over all ints or events, such as `m.n < 2 || !(x == 7)`, where one side
   of an `||` or `==>` doesn't use the variable.
 - `pogo verify`: the search no longer goes past an `assume` it can't evaluate, such as one over every int, to a trace that can't happen.
+- `pogo verify`: rules about any `event`, such as `inflight e ==> e is eA`, get the right answer from the search too. In a proof, as in P, a
+  `goto` on its way is an event; the search left it out, so it could call a broken rule "model-checked" or show a trace against a true one.
 
 ## Docs
 
 ## Chores
 
 - `pogo verify`: its proofs about several machines that send each other messages are tested on random programs.
+- `pogo verify`: what its search and the solver say is compared on random rules.

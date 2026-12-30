@@ -341,7 +341,8 @@ two can count one trace's steps differently. A machine in a `receive` waits as i
 functions it is in too, is a part of the state, with the locals still read from there on. A quantifier the interpreter
 can't range over (an int without a domain where the body can be false: a bound like `0 <= i && i + 1 < n` or `i in s`
 before the `==>`, under a `!`, or a side of a `==` of bools) leaves that invariant to the solver, and the report says so.
-A world it covered entirely isn't unrolled.
+So does an `e: event` that a goto on its way could decide: to a proof, as in P's verifier, that is an event too, of no
+kind. `inflight e ==> !(e is eA)` is fine, `inflight e ==> e is eA` isn't. A world it covered entirely isn't unrolled.
 
 Replay: the search uses the proofs' encoding, so each trace's steps are run in the interpreter from the model's first
 state and must reach each of the model's states; the report says where they part (the encoding or the trace reader is

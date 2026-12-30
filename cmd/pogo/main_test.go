@@ -1087,6 +1087,21 @@ Proof { prove none; }
 	}
 }
 
+// TestVerifyGotoOnItsWay: a rule about every event that a goto on its way breaks isn't model-checked, and its trace names the goto.
+func TestVerifyGotoOnItsWay(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "goto.p")
+	write(t, src, `event eA;
+machine M { start state S { entry { send this, eA; } on eA do {} } }
+invariant only: forall (e: event) :: inflight e ==> e is eA;
+Proof { prove only; }
+`)
+	out := pogo(t, 1, append(vset("workers=2", "timeout=8s"), src)...)
+	if !strings.Contains(out, "where e = goto S to M(0)") || !strings.Contains(out, "and the invariant fails in the last") ||
+		strings.Contains(out, "model-checked") {
+		t.Errorf("not the goto's trace: %s", out)
+	}
+}
+
 // TestVerifySpecRaisesOwnEvent: a spec may raise the event it handles.
 func TestVerifySpecRaisesOwnEvent(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "raises.p")

@@ -153,11 +153,11 @@ type target struct {
 
 func (t target) key() string { return Counterexample{What: t.what, At: t.at}.key() }
 
-// witness is a constant standing for one bound variable of an invariant forall (...) :: P; for a label, sent says
-// whether it was sent.
+// witness is a constant standing for one bound variable of an invariant forall (...) :: P; for a label, sent and flying
+// say whether it was sent and is in flight.
 type witness struct {
-	name    string
-	c, sent term
+	name            string
+	c, sent, flying term
 }
 
 // choice is one handler a step can run, and whether it ran a loop as its invariants say.
@@ -338,7 +338,7 @@ func (u *unrolling) targetsAt(g *globals, invs []*Invariant) []target {
 				sort := u.v.s.of(u.v.s.ty(bound[i].Type), quants[i].Pos)
 				w := witness{name: bound[i].Name, c: u.q.fresh(sort, "witness."+bound[i].Name)}
 				if sort == sortLabel {
-					w.sent = sel(g.sent, w.c)
+					w.sent, w.flying = sel(g.sent, w.c), inFlight(g, w.c)
 				}
 				t.witnesses = append(t.witnesses, w)
 				return w.c
@@ -1449,7 +1449,7 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 		for _, w := range t.witnesses {
 			wt := []term{w.c}
 			if w.sent != nil {
-				wt = append(wt, w.sent)
+				wt = append(wt, w.sent, w.flying)
 			}
 			wv, err := s.Values(texts(wt))
 			if err != nil {
@@ -1462,8 +1462,9 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 			c.Witness = append(c.Witness, line)
 			if played != nil {
 				bound[w.name] = played.replay.p.value(wv[0])
-				if msg, ok := played.replay.p.labelMessage(wv[0]); w.sent != nil && ok {
-					bound[w.name] = played.replay.label(msg)
+				if w.sent != nil {
+					msg, _ := played.replay.p.labelMessage(wv[0]) // no event's if it is a goto
+					bound[w.name] = labelV{msg, isTrue(wv[1]), isTrue(wv[2])}
 				}
 			}
 		}

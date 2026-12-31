@@ -1151,9 +1151,6 @@ func nullable(t *ty) bool {
 
 // as encodes e as type to.
 func (x *exec) as(st *sstate, e Expr, to *ty) term {
-	if to == nil {
-		return x.expr(st, e)
-	}
 	return x.convert(st, x.expr(st, e), x.v.prog.tys[e], to, e.pos())
 }
 
@@ -1212,8 +1209,11 @@ func (x *exec) key(st *sstate, e Expr, t *ty) term {
 	return x.v.s.toKey(keyOf(t), x.as(st, e, keyOf(t)), e.pos())
 }
 
-// convert is v of type from as type to, where P assigns one to the other.
+// convert is v of type from as type to (nil: as it is), where P assigns one to the other.
 func (x *exec) convert(st *sstate, v term, from, to *ty, pos Pos) term {
+	if to == nil {
+		return v
+	}
 	val := x.like(v, from, to, pos)
 	x.kindly(st, val, from, to, pos)
 	return val
@@ -1221,7 +1221,7 @@ func (x *exec) convert(st *sstate, v term, from, to *ty, pos Pos) term {
 
 // like re-encodes v of type from as type to, to compare it with values of that type.
 func (x *exec) like(v term, from, to *ty, pos Pos) term {
-	if from == to {
+	if from == to && v != nil { // nil: of a call without a result, which cast makes null
 		return v
 	}
 	_, val := x.v.s.cast(v, from, to, pos)
@@ -1920,7 +1920,8 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 			entry.bound = st.bound // what the quantifiers around it bind
 			return x.expr(&entry, e.Args[0])
 		}
-		return x.callExpr(st, e, nil)
+		t := x.v.prog.tys[e]
+		return x.like(x.callExpr(st, e, nil), t, t, e.Pos)
 	case *DefaultExpr:
 		return x.v.s.zero(x.v.prog.tys[e], e.Pos)
 	case *CastExpr:
@@ -2122,9 +2123,6 @@ func (x *exec) asUsed(st *sstate, e Expr, to *ty, kind useKind, lhs Expr) term {
 		return x.as(st, e, to)
 	}
 	v := deeper(&x.depth, func() term { return x.callExpr(st, c, &callUse{kind: kind, call: c, lhs: lhs}) })
-	if to == nil {
-		return v
-	}
 	return x.convert(st, v, x.v.prog.tys[e], to, e.pos())
 }
 

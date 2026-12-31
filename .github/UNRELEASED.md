@@ -26,6 +26,7 @@ such as an install script, has none.
 - `pogo verify`: the explicit search explores programs with abstract types, instead of stopping at `the solver failed on an initial state:
   Parse Error`.
 - `pogo verify`: a search of several worlds at once no longer crashes now and then (`concurrent map writes`) with an abstract type.
+- `pogo verify`: no longer crashes where the result of a function that returns nothing is used, such as `f() == null`: it is null.
 
 ## Docs
 

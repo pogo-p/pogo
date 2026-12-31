@@ -840,6 +840,14 @@ func TestVerifyAbstractExplored(t *testing.T) {
 	})
 }
 
+// TestVerifyNoResult: a function without a result gives null.
+func TestVerifyNoResult(t *testing.T) {
+	runVariants(t, "machine M { start state S { entry { assert f() == null; } } fun f() { } }\nProof { prove default; }\n", []variant{
+		{"null", "", "", vset("machines=1"), 0, "verified: "},
+		{"not null", "== null", "!= null", vset("machines=1"), 1, "the last one fails"},
+	})
+}
+
 // TestVerifyExploreTimeout: a queue growing without end stops the explicit search at verify.explore-timeout, which
 // --set overrides, and the report says so.
 func TestVerifyExploreTimeout(t *testing.T) {

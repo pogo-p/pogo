@@ -357,7 +357,7 @@ func (c *compiler) stmt1(s Stmt) {
 				to := m.target(in.at(m, fr), s.Pos)
 				ev := m.given(fr, &in)
 				m.r.notify(ev)
-				m.r.replay.send(to, ev)
+				m.r.replay.send(m.id, to, ev)
 			})
 			return
 		}

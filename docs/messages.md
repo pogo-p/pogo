@@ -65,7 +65,8 @@ first `NOT INDUCTIVE`. The `FAIL` and `unknown` lines above them are often the s
 | `NOT INDUCTIVE` | one step breaks the rule, from a state that may never happen | if it can't happen, [say why](invariants.md#give-the-proof-its-reasons) in a new invariant |
 | `unknown` | the solver couldn't decide, most often as a fact is missing | `pogo verify --dev --probe`, which suggests one |
 | `hint: proved when assuming ...` | this fact would complete the proof | add it, if it's true |
-| `replayed`, `explored` | pogo ran those steps, and they are real | trust them |
+| `replayed`, `explored` | pogo ran those steps, and they are real, unless it also says `NOT IN P'S ORDER` | trust them |
+| `NOT IN P'S ORDER` | the steps take a message before one that the same machine sent first, which no run does. Another run may still break the rule | look for one with `pogo check -x` on a test; put an invariant in an `assert` or a spec first, as `pogo check` doesn't look at invariants |
 | `NOT REPLAYED, the trace may be wrong` | pogo couldn't run the steps to confirm them, for example as a machine halts in one | read them yourself, or look for the bug with `pogo check` |
 | `premise ... is used but no proof proves it` | something relies on an invariant that isn't proved yet | fix that invariant first |
 | `never receives eGranted in Free` | the proof can't rule out that this event arrives in this state | say who gets which event, as `toClient` does in the [lock's proof](../examples/p/lock/proof.p) |

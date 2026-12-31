@@ -222,6 +222,20 @@ func (m *machine) halted() {
 	}
 }
 
+// queued is what m, between steps, does with event ev in its inbox: takes it (Do), drops it (Ignore) or leaves it there (Defer).
+func (m *machine) queued(ev string) TransKind {
+	if m.park == receiving {
+		if m.frames[len(m.frames)-1].takes(ev) {
+			return Do
+		}
+		return Defer
+	}
+	if t := m.state.On[ev]; t != nil && t.Kind != Goto {
+		return t.Kind
+	}
+	return Do
+}
+
 // next is the inbox index of the event m would take now, or -1.
 func (m *machine) next() int {
 	takes := func(e event) bool {

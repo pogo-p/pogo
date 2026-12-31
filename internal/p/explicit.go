@@ -660,7 +660,7 @@ func (x *explorer) merge(open *[]*Invariant, exps []*expansion) (out []Counterex
 			if !x.reported[c.key()] {
 				x.reported[c.key()] = true
 				x.b.broken(f.failing)
-				c.Steps = append(x.trace(f.from.i), Step{Action: x.describe(f.from.st, f.a)})
+				c.Steps, c.Overtakes = x.trace(f.from.i, &f.a)
 				out = append(out, c)
 			}
 		}
@@ -672,8 +672,10 @@ func (x *explorer) merge(open *[]*Invariant, exps []*expansion) (out []Counterex
 		}
 		for _, br := range e.broken {
 			x.b.broken(br.inv)
-			out = append(out, Counterexample{What: "invariant " + br.inv.Name, At: br.inv.Pos, Machines: len(x.kinds),
-				Replayed: true, Broken: true, Explicit: true, Witness: br.witness, Steps: x.trace(bases[k] + br.k)})
+			c := Counterexample{What: "invariant " + br.inv.Name, At: br.inv.Pos, Machines: len(x.kinds), Replayed: true, Broken: true,
+				Explicit: true, Witness: br.witness}
+			c.Steps, c.Overtakes = x.trace(bases[k]+br.k, nil)
+			out = append(out, c)
 		}
 		why = cmp.Or(why, e.why)
 	}
@@ -870,8 +872,9 @@ func (x *explorer) step(from *xstate, a action, pick func(int) int) (next bool, 
 	return x.take(a)
 }
 
-// trace is the steps from the initial state to node i, rebuilt by taking them again; the run ends in i's state.
-func (x *explorer) trace(i int) []Step {
+// trace is the steps from the initial state to node i, rebuilt by taking them again, then last, a step that fails, if any. It also
+// says which message they take out of P's order, if any.
+func (x *explorer) trace(i int, last *action) (steps []Step, overtakes string) {
 	var chain []int
 	for j := i; j > 0; {
 		chain = append(chain, j)
@@ -881,7 +884,9 @@ func (x *explorer) trace(i int) []Step {
 	slices.Reverse(chain)
 	from := x.root
 	x.restore(from)
-	steps := []Step{{State: x.lines(nil)}}
+	x.rp.by, x.rp.early = map[int64]origin{}, ""
+	defer func() { x.rp.by = nil }()
+	steps = []Step{{State: x.lines(nil)}}
 	for _, j := range chain {
 		n, picks := x.nodes.at(j)
 		a := action{int(n.id), int(n.at)}
@@ -893,7 +898,14 @@ func (x *explorer) trace(i int) []Step {
 		steps = append(steps, Step{Action: desc, Sends: x.sends(from, st), State: x.lines(from)})
 		from = st
 	}
-	return steps
+	overtakes = x.rp.early
+	if last != nil {
+		steps = append(steps, Step{Action: x.describe(from, *last)})
+		if last.at >= 0 {
+			overtakes = cmp.Or(overtakes, x.rp.overtakes(x.r.machines[last.id-1], last.at))
+		}
+	}
+	return steps, overtakes
 }
 
 // action is a step a state can take: machine id enters its state, or takes the message at index at in flight.
@@ -973,7 +985,7 @@ func (x *explorer) take(a action) (next bool, why string) {
 		case t == nil && ev.name != haltEvent: // reacts fails on it, as P does
 			unhandled = neverReceives(m.decl, m.state, ev.name)
 		}
-		x.rp.flying = slices.Delete(x.rp.flying, a.at, a.at+1)
+		x.rp.land(m, a.at)
 		ev.payload = Copy(ev.payload) // the saved states share it
 		if waits {
 			m.receives(ev)

@@ -1,6 +1,7 @@
 package p
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,6 +42,7 @@ type Counterexample struct {
 	Explicit  bool     // found by the explicit search: the interpreter's own steps, not a model's
 	Unbroken  string   `json:",omitempty"` // replayed, why it doesn't
 	Hint      string   `json:",omitempty"` // for a state before an induction step, the invariant it may lack
+	Overtakes string   `json:",omitempty"` // which message it takes before an earlier one of the same sender: no run takes these steps
 }
 
 // World is the counterexample's world: "1 machine", "3 machines".
@@ -1388,7 +1390,7 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 			kinds = append(kinds, u.v.s.ctors[bare(k.Atom)].machine)
 		}
 	}
-	p := u.v.s.printer(kinds, 0)
+	p := u.v.s.printer(kinds, 1) // as the interpreter numbers them
 	hs := make([]int, d)
 	labels := make([]smt.Sexp, d)
 	abstract := u.startLooped
@@ -1399,13 +1401,12 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 	}
 	var steps []Step
 	raws := make([]*rawState, d+1)
-	prev := map[string]string{}
-	var prevSent map[string]string
+	prev, prevSent := map[string]string{}, map[string]bool{}
 	for i := range raws {
 		if raws[i], err = u.rawState(s, u.gs[i], kinds); err != nil {
 			return nil, err
 		}
-		lines, sent, flying := raws[i].lines(p)
+		lines, flying := raws[i].lines(p)
 		st := Step{}
 		if i == 0 {
 			st.InFlight = flying
@@ -1427,13 +1428,17 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 			default:
 				st.Action = who + " in " + h.s.Name + " takes " + p.print(lab.List[2])
 			}
-			for _, l := range slices.Sorted(maps.Keys(sent)) {
-				if _, ok := prevSent[l]; !ok {
-					st.Sends = append(st.Sends, sent[l])
-				}
+		}
+		for _, l := range raws[i].sent {
+			k := l.String()
+			if prevSent[k] {
+				continue
+			}
+			prevSent[k] = true
+			if msg := p.message(l); msg != "" && i > 0 {
+				st.Sends = append(st.Sends, msg)
 			}
 		}
-		prevSent = sent
 		steps = append(steps, st)
 	}
 	var unstarted *rawState
@@ -1461,12 +1466,15 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 		c := Counterexample{What: t.what, At: t.at, Machines: n, Steps: steps, Abstract: abstract, Replayed: unplayed == "",
 			Unplayed: unplayed, Hint: hint}
 		if t.spec != nil {
-			lines, _, flying := unstarted.lines(p)
+			lines, flying := unstarted.lines(p)
 			before := Step{InFlight: flying}
 			for _, k := range slices.Sorted(maps.Keys(lines)) {
 				before.State = append(before.State, lines[k])
 			}
 			c.Steps = []Step{before, startsBy(t.spec)}
+		}
+		if played != nil {
+			c.Overtakes = played.replay.early
 		}
 		bound := map[string]Value{}
 		for _, w := range t.witnesses {
@@ -1546,7 +1554,7 @@ type rawState struct {
 	names        [][]string
 	vals         [][]smt.Sexp // per decl: its state, then each variable
 	waits        [][]string   // per machine: the events its receive takes; nil for one in none
-	sent, flying []smt.Sexp
+	sent, flying []smt.Sexp   // in the order sent
 }
 
 func (u *unrolling) rawState(s *smt.Solver, g *globals, kinds []*MachineDecl) (*rawState, error) {
@@ -1581,19 +1589,17 @@ func (u *unrolling) rawState(s *smt.Solver, g *globals, kinds []*MachineDecl) (*
 	for _, l := range set(vs[k]) {
 		if l.IsList && len(l.List) == 4 {
 			rs.sent = append(rs.sent, l)
-			if !recv[l.String()] {
-				rs.flying = append(rs.flying, l)
-			}
 		}
 	}
+	slices.SortFunc(rs.sent, func(a, b smt.Sexp) int { return cmp.Compare(printer{}.count(a), printer{}.count(b)) })
+	rs.flying = slices.DeleteFunc(slices.Clone(rs.sent), func(l smt.Sexp) bool { return recv[l.String()] })
 	return rs, nil
 }
 
 const waitingMark = ", waiting" // after the state of a machine in a receive, in a trace
 
-// lines prints rs: each machine's line keyed by reference and each spec's by name, the messages sent so far keyed by
-// label, and those in flight.
-func (rs *rawState) lines(p printer) (map[string]string, map[string]string, []string) {
+// lines prints rs: each machine's line keyed by reference and each spec's by name, and the messages in flight.
+func (rs *rawState) lines(p printer) (map[string]string, []string) {
 	out := map[string]string{}
 	for n, m := range rs.decls {
 		key, label := fmt.Sprintf("m%04d", n), p.print(smt.Sexp{Atom: mref(n).text})
@@ -1609,19 +1615,13 @@ func (rs *rawState) lines(p printer) (map[string]string, map[string]string, []st
 		}
 		out[key] = line
 	}
-	sent := map[string]string{}
-	for _, l := range rs.sent {
-		if msg := p.message(l); msg != "" {
-			sent[l.String()] = msg
-		}
-	}
 	var flying []string
 	for _, l := range rs.flying {
 		if msg := p.message(l); msg != "" {
 			flying = append(flying, msg)
 		}
 	}
-	return out, sent, flying
+	return out, flying
 }
 
 // printer reads model values back as P values, printed as the checker prints them.

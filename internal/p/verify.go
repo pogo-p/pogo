@@ -475,6 +475,12 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 			}
 		}
 		res.Warnings = append(res.Warnings, unchecked...)
+		for _, sp := range v.s.specs() {
+			if !sp.Scenario && sp.live() {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s: a proof doesn't say whether spec %s leaves its hot states: pogo check looks at that",
+					sp.Pos, sp.Name))
+			}
+		}
 		lowered := map[string]bool{}
 		for _, j := range jobs {
 			if j.unrollNote != "" && !lowered[j.step] {
@@ -2215,8 +2221,9 @@ func (c *startCheck) solve(ctx context.Context, bin string, prelude []string) <-
 		case 1:
 			what = "this init condition"
 		}
-		out <- fmt.Sprintf("%s: no start with every machine's variables at P's default values satisfies %s: the proof "+
-			"covers no run from P's start, unless the condition means the state after the start entries ran", at, what)
+		out <- fmt.Sprintf("%s: no start with a machine of every kind, their variables at P's default values, satisfies %s: the proof "+
+			"covers no run from P's start, unless the condition means the state after the start entries ran. A machine that a new makes "+
+			"is there from the start too", at, what)
 	}()
 	return out
 }

@@ -427,7 +427,8 @@ func TestVerifyDefaultStart(t *testing.T) {
 			"init-condition forall (m: M) :: m.n == -1;", "t.p:3:16: no start "},
 		{"one of two", "", "init-condition forall (m: M) :: !m.b;\ninit-condition forall (m: M) :: m.b;", "t.p:4:16: no start "},
 		{"only together", "", "init-condition f() == 0 || forall (m: M) :: m.b;\ninit-condition f() == 1 || forall (m: M) :: m.b;",
-			"t.p:3:25: no start with every machine's variables at P's default values satisfies the init conditions together"},
+			"t.p:3:25: no start with a machine of every kind, their variables at P's default values, satisfies the init conditions together"},
+		{"no machine yet", "", "init-condition !exists (m: M) :: m == m;", "t.p:3:16: no start with a machine of every kind"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

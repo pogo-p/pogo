@@ -19,6 +19,12 @@ such as an install script, has none.
   "NOT REPLAYED".
 - `pogo verify`: `waiting m` in a rule says that machine `m` is in a `receive`, and `waiting m for eX` in one that takes `eX`. An unproved
   "M never receives eX in S" has a hint with the invariant to add, when a `receive` there takes `eX`. Traces say `waiting` of such a machine.
+- `pogo verify`: a counterexample that takes a message before one that the same machine sent first says "NOT IN P'S ORDER":
+  no run takes those steps.
+- `pogo verify`: says when it leaves out a spec's `hot` state, which only `pogo check` looks at.
+- `pogo verify`: the warning that no start satisfies an init condition, such as `!exists (m: M) :: m == m`, says that every machine is there
+  from the start.
+- `pogo verify`: each trace counts machines from 1, as `pogo check` does, and lists the messages of a step in the order they were sent.
 - `pogo skill`: new. Prints instructions that teach an AI assistant one task: `pogo skill modeling`, `check`, `verify`, `lint` or `gen`.
   `pogo skill pogo` is the page to install as a skill.
 

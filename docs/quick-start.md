@@ -140,14 +140,14 @@ FAIL default (11 obligations)
      shop.p:8:7: Bank.Open on eCharge: assertion (unknown: the solver gave up or timed out, ...)
 COUNTEREXAMPLE shop.p:31:11: invariant chargedOnce breaks after 4 steps (2 machines)
      replayed: the interpreter runs these steps to the same states; the last one fails ...: customer charged twice
-     1. Shop(1) enters Paying
-          sends eCharge to Bank(0)
-          sends eCharge to Bank(0)
-     2. Bank(0) enters Open
-     3. Bank(0) in Open takes eCharge
-          Bank(0) Open, charges = 1
-     4. Bank(0) in Open takes eCharge
-          Bank(0) Open, charges = 2
+     1. Shop(2) enters Paying
+          sends eCharge to Bank(1)
+          sends eCharge to Bank(1)
+     2. Bank(1) enters Open
+     3. Bank(1) in Open takes eCharge
+          Bank(1) Open, charges = 1
+     4. Bank(1) in Open takes eCharge
+          Bank(1) Open, charges = 2
 ```
 
 Start at `COUNTEREXAMPLE`: it lists the steps that charge the customer twice. `replayed` means that pogo ran those steps

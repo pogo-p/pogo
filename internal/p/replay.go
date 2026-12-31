@@ -66,6 +66,8 @@ type replaying struct {
 	mu      *sync.Mutex // explicit search: the workers share pures and the solver
 	sent    []message
 	flying  []message
+	by      map[int64]origin                              // a trace's: where the message of each count comes from, if known; else nil
+	early   string                                        // of a trace: the first message taken before one that P takes first
 	pending map[int]goingTo                               // by machine ID
 	count   int64                                         // the step's next label's action count
 	fault   string                                        // the program's failure that stopped the last step
@@ -104,11 +106,71 @@ func (rp *replaying) settle(fr *frame, slot int, read bool) {
 	}
 }
 
-// send records ev sent to machine to, under the next action count.
-func (rp *replaying) send(to int, ev event) {
+// origin is a message's place among those that machine from sent.
+type origin struct {
+	from int // its ID; 0: not known
+	n    int64
+}
+
+// send records ev sent by machine from to machine to, under the next action count.
+func (rp *replaying) send(from, to int, ev event) {
 	msg := message{to, ev, rp.count}
 	rp.count++
 	rp.sent, rp.flying = append(rp.sent, msg), append(rp.flying, msg)
+	if rp.by != nil {
+		rp.by[msg.n] = origin{from, msg.n}
+	}
+}
+
+// land takes flying[at] off the network for m, about to react to it.
+func (rp *replaying) land(m *machine, at int) {
+	if rp.by == nil {
+		rp.flying = slices.Delete(rp.flying, at, at+1)
+		return
+	}
+	if rp.early == "" {
+		rp.early = rp.overtakes(m, at)
+	}
+	msg := rp.flying[at]
+	rp.flying = slices.Delete(rp.flying, at, at+1)
+	taken := rp.by[msg.n]
+	for _, o := range slices.Backward(rp.flying) {
+		switch by := rp.by[o.n]; {
+		case !sameContent(o, msg):
+		case by.from != taken.from: // P may have given m this one
+			delete(rp.by, o.n)
+		case by.n < taken.n: // P gives m the first of equal ones, so a later one is left
+			rp.by[o.n], taken = taken, by
+		}
+	}
+	for _, o := range rp.flying { // on the way to the one taken, P drops what m ignores
+		if by := rp.by[o.n]; o.to == m.id && m.queued(o.ev.name) == Ignore && (by.from != taken.from || by.n < taken.n) {
+			delete(rp.by, o.n)
+		}
+	}
+}
+
+// overtakes says which message P gives m before flying[at], as the same machine sent it first; "" if none that it knows of.
+func (rp *replaying) overtakes(m *machine, at int) (first string) {
+	for _, msg := range rp.flying {
+		if !sameContent(msg, rp.flying[at]) {
+			continue
+		}
+		by := rp.by[msg.n]
+		if by.from == 0 {
+			return ""
+		}
+		i := slices.IndexFunc(rp.flying, func(o message) bool {
+			b := rp.by[o.n]
+			return o.to == m.id && b.from == by.from && b.n < by.n && m.queued(o.ev.name) == Do
+		})
+		if i < 0 {
+			return ""
+		}
+		first = cmp.Or(first, fmt.Sprintf("%s takes %s before %s, which %s sent first", m, evString(msg.ev), evString(rp.flying[i].ev),
+			m.r.machines[by.from-1]))
+	}
+	return first
 }
 
 // choice is the model's next choice at pos on the path taken.
@@ -320,7 +382,7 @@ func (u *unrolling) replay(s *smt.Solver, kinds []*MachineDecl, hs []int, labels
 	if why := model.load(r); why != "" {
 		return nil, why, nil
 	}
-	rp.sent, rp.flying, rp.pending = model.sent, model.flying, model.pending
+	rp.sent, rp.flying, rp.pending, rp.by = model.sent, model.flying, model.pending, map[int64]origin{}
 	if unstarted != nil {
 		_, bug, why := r.startSpecs()
 		if bug != nil {
@@ -432,7 +494,7 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 		if i < 0 {
 			return "it takes " + evString(want.ev) + ", which isn't in flight to it"
 		}
-		rp.flying = slices.Delete(rp.flying, i, i+1)
+		rp.land(m, i)
 		switch {
 		case h.wait != nil:
 			if !m.frames[len(m.frames)-1].waitsFor(h.ev) {

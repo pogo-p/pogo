@@ -46,14 +46,14 @@ come first, cut here; the block to read is this one:
 $ pogo verify --dev examples/p/lock     # with only the rule
 NOT INDUCTIVE proof.p:7:11: invariant oneHolder breaks in Client.Asking on eGranted ...
      before
-          Client(0) Holding
-          Client(1) Asking
-          in flight: eGranted to Client(1)
-     1. Client(1) in Asking takes eGranted
           Client(1) Holding
+          Client(2) Asking
+          in flight: eGranted to Client(2)
+     1. Client(2) in Asking takes eGranted
+          Client(2) Holding
 ```
 
-pogo is asking: *Client 0 has the lock, and a grant is on its way to Client 1. What then?* You know that this never happens.
+pogo is asking: *Client 1 has the lock, and a grant is on its way to Client 2. What then?* You know that this never happens.
 pogo doesn't, until you say why: **a grant on its way means that the lock belongs to the client it goes to.**
 
 ```c

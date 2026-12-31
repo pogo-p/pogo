@@ -897,7 +897,7 @@ Proof P { prove cars; }
 	var out, errb strings.Builder
 	if code := run(t.Context(), args, &out, &errb); code != 1 ||
 		!strings.Contains(errb.String(), "null.p:12:72: warning: always true: quantifiers skip null; "+lintHint) ||
-		!strings.Contains(out.String(), "     hint: Car(0).load holds null; if it never does, "+ctiHint) {
+		!strings.Contains(out.String(), "     hint: Car(1).load holds null; if it never does, "+ctiHint) {
 		t.Fatalf("exit %d: %s%s", code, out.String(), errb.String())
 	}
 	out.Reset()
@@ -1131,7 +1131,7 @@ invariant only: forall (e: event) :: inflight e ==> e is eA;
 Proof { prove only; }
 `)
 	out := pogo(t, 1, append(vset("workers=2", "timeout=8s"), src)...)
-	if !strings.Contains(out, "where e = goto S to M(0)") || !strings.Contains(out, "and the invariant fails in the last") ||
+	if !strings.Contains(out, "where e = goto S to M(1)") || !strings.Contains(out, "and the invariant fails in the last") ||
 		strings.Contains(out, "model-checked") {
 		t.Errorf("not the goto's trace: %s", out)
 	}
@@ -1216,7 +1216,7 @@ Proof { prove small; }
 `)
 	for by, says := range map[string][]string{
 		"explore=1000": {"M(1) in S receives eGo", "explored: the interpreter takes these steps, and the invariant fails"},
-		"explore=0":    {"M(0) in S receives eGo", "replayed: the interpreter runs these steps to the same states, and the invariant fails"},
+		"explore=0":    {"M(1) in S receives eGo", "replayed: the interpreter runs these steps to the same states, and the invariant fails"},
 	} {
 		out := pogo(t, 1, append(vset("strategy=search", "machines=1", by), src)...)
 		for _, s := range append(says, "invariant small breaks after 2 steps") {
@@ -1893,7 +1893,7 @@ invariant low: forall (s: Server) :: s.n < 5;
 		args        []string
 		want, never string
 	}{
-		{"starts", starts, vset("timeout=1s", "machines=2"), "Client(0) Asking, waiting", "its encoding may be wrong"},
+		{"starts", starts, vset("timeout=1s", "machines=2"), "Client(1) Asking, waiting", "its encoding may be wrong"},
 		{"twice", twice, vset("machines=1"), "C never receives eYes in A breaks after", "hint: a receive there takes eYes"},
 		{"probed", probed, append(vset("strategy=proof", "timeout=1s"), "--probe"), "no probed fact proves it", "proved when assuming invariant forall (s: Server)"},
 	} {
@@ -1901,6 +1901,83 @@ invariant low: forall (s: Server) :: s.n < 5;
 		write(t, f, tc.src)
 		if out := pogo(t, 1, append(slices.Clone(tc.args), f)...); !strings.Contains(out, tc.want) || strings.Contains(out, tc.never) {
 			t.Errorf("%s: want %q, never %q: %s", tc.name, tc.want, tc.never, out)
+		}
+	}
+}
+
+// TestVerifyOvertakes: a trace that takes a message before an earlier one of the same sender says so, by either search, but not where
+// the earlier one may be passed over: deferred, dropped, another machine's or not of the receive.
+func TestVerifyOvertakes(t *testing.T) {
+	const src = `event eOne; event eTwo; event eGo;
+pure b(): B;
+axiom b() != default(B);
+machine A { start state S { entry { %s } } }
+machine C { start state S { entry { %s } } }
+machine B { var one: bool; start state S { %s } }
+init-condition forall (x: B) :: x == b() && !x.one;
+invariant toB: forall (e: event, m: machine) :: inflight e && e targets m && (e is eOne || e is eTwo || e is eGo) ==> m is B;
+`
+	const one, two, goes = "send b(), eOne;", "send b(), eTwo;", "send b(), eGo;"
+	const takes = "on eOne do { one = true; } on eTwo do { assert one; } ignore eGo;"
+	const waits = "defer eOne, eTwo, halt; on eGo do { receive { case eTwo: { assert one; } %s } }"
+	const limit = "search-timeout=1m"
+	for by, args := range map[string][]string{"explored": vset("strategy=search", "machines=2", limit), "solved": vset("strategy=search", "machines=2", limit, "explore=0")} {
+		for _, c := range []struct {
+			name, a, c, b string
+			marked        bool
+		}{
+			{"same sender", one + two, "", takes, true},
+			{"deferred", one + two, "", "defer eOne; on eTwo do { assert one; } ignore eGo;", false},
+			{"dropped", one + goes + two, "", "ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo, eOne; on eTwo do { assert one; }", false},
+			{"dropped, then handled", one + goes + two, "",
+				"ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo; on eOne do { } on eTwo do { assert one; }", false},
+			{"ignored behind the one taken", goes + one + two, "",
+				"ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo; on eOne do { one = true; } on eTwo do { assert one; }", true},
+			{"the second of equal ones", one + one + two, "", "on eOne do { one = !one; } on eTwo do { assert !one; } ignore eGo;", true},
+			{"by name in the other order", two + one, "", "on eTwo do { one = true; } on eOne do { assert one; } ignore eGo;", true},
+			{"another sender", "", two, takes, false},
+			{"in a receive", goes + one + two, "", fmt.Sprintf(waits, "case eOne: { }"), true},
+			{"not of the receive", goes + one + two, "", fmt.Sprintf(waits, ""), false},
+			{"halt in a receive", goes + "send b(), halt;" + two, "", fmt.Sprintf(waits, ""), true},
+		} {
+			f := filepath.Join(t.TempDir(), "order.p")
+			write(t, f, fmt.Sprintf(src, c.a, c.c, c.b))
+			out := pogo(t, 1, append(slices.Clone(args), f)...)
+			if !strings.Contains(out, "assertion breaks") || strings.Contains(out, "NOT IN P'S ORDER, no run takes these steps: B(2) takes ") != c.marked ||
+				strings.Contains(out, ", which A(1) sent first. Another run may break it: pogo check -x on a test looks for one") != c.marked {
+				t.Errorf("%s, %s: marked, want %v: %s", by, c.name, c.marked, out)
+			}
+			if want := "sends eTwo to B(2)\n          sends eOne to B(2)"; strings.HasPrefix(c.a, two) && !strings.Contains(out, want) {
+				t.Errorf("%s: want the sends in order, %q: %s", by, want, out)
+			}
+		}
+	}
+	f := filepath.Join(t.TempDir(), "rule.p")
+	write(t, f, fmt.Sprintf(src, one+two, "", "on eOne do { one = true; } on eTwo goto T; ignore eGo; } state T { ignore eOne, eTwo, eGo;")+
+		"invariant order: forall (x: B) :: x is T ==> x.one;\n")
+	if out := pogo(t, 1, append(vset("strategy=search", "machines=2"), f)...); !strings.Contains(out, "pogo check doesn't look at invariants, so state it in an assert") {
+		t.Errorf("an invariant: %s", out)
+	}
+}
+
+// TestVerifyHotState: verify says that it doesn't look at whether a spec leaves its hot state.
+func TestVerifyHotState(t *testing.T) {
+	const src = `event eStart; event eDone;
+machine M { start state S { entry { announce eStart; } ignore eStart, eDone; } }
+spec Ends observes eStart, eDone {
+  start state Idle { on eStart goto Waiting; ignore eDone; }
+  hot state Waiting { on eDone goto Idle; ignore eStart; }
+}
+invariant trivial: forall (m: M) :: m is S;
+`
+	for _, c := range []struct {
+		old, with string
+		warns     bool
+	}{{"hot state", "hot state", true}, {"hot state", "state", false}, {"spec Ends", "scenario Ends", false}} {
+		f := filepath.Join(t.TempDir(), "hot.p")
+		write(t, f, strings.Replace(src, c.old, c.with, 1))
+		if out := pogo(t, 0, append(vset("strategy=proof"), f)...); strings.Contains(out, "whether spec Ends leaves its hot states") != c.warns {
+			t.Errorf("%s: %s", c.with, out)
 		}
 	}
 }

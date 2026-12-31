@@ -44,6 +44,12 @@ setting helps with what.
 
 - A proof treats `int` as [unbounded](differences/verify-unbounded-ints.md), but P's wraps at 64 bits, so overflow isn't
   covered.
+- A proof takes the messages to a machine in any order, as P's verifier does, but a run delivers them in the order they were sent.
+  So a rule that holds in every run can have a counterexample here. It says `NOT IN P'S ORDER` when it takes a message before an
+  earlier one of the same sender. That can be missing where a state ignored the earlier one, where another machine sent an equal message,
+  and in a trace marked `NOT REPLAYED`. It never looks at the order of messages from different senders. `pogo check -x` on a test keeps P's
+  order, but doesn't look at invariants: state the rule in an `assert` or a spec.
+- A proof says nothing about what must happen in the end. For a spec's `hot` states, use `pogo check`.
 - pogo is stricter than P: six of P's ten verification tutorials
   [don't verify as P ships them](differences/tutorial-verdicts.md).
 - pogo adds a few things to P's proof language, such as [`started`](differences/verify-started.md),

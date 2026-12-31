@@ -11,7 +11,7 @@ import (
 // another verdict, keep theirs.
 func TestSearchReportSharedTrace(t *testing.T) {
 	steps := func(last string) []p.Step {
-		return []p.Step{{State: []string{"Bank(0) Open"}}, {Action: last}}
+		return []p.Step{{State: []string{"Bank(1) Open"}}, {Action: last}}
 	}
 	at := func(line int) p.Pos { return p.Pos{File: "shop.p", Line: line, Col: 1} }
 	r := &p.VerifyResult{Search: p.Search{Machines: 1}, Counterexamples: []p.Counterexample{

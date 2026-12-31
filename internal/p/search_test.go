@@ -31,7 +31,7 @@ func TestVerifySearch(t *testing.T) {
 		{"unsent votes", "pogo/tutorial/5_Consensus", "", "", "", 1, 0,
 			"invariant quorum_votes_one_vote_per_node", "", 0, "never sent"},
 		{"two owners at the start", "pogo/tutorial/7_ShardedKV", "", "", "", 2, 0,
-			"invariant Safety_unique_owner", "", 0, "n2 = Node(1)"},
+			"invariant Safety_unique_owner", "", 0, "n2 = Node(2)"},
 		{"lock kept on grant", "pogo/tutorial/6_DistributedLock", "PSrc/System.p", "held = false;", "", 1, 1,
 			"invariant safety_no_lock_while_transfer", "Node.Act on eGrant", 1, "held = true"},
 		{"commit before all prepared", "pogo/tla", "TwoPhase.p", "if (prepared == rms()) {", "if ($) {", 3, 4,
@@ -1766,7 +1766,7 @@ Lemma cars {
 Proof P { prove cars; }
 `
 	const vacuous = "forall (c: Car, q: Person) :: q in c.load ==> q != default(Person)"
-	const want = "Car(0).load holds null; if it never does, add invariant forall (c: Car) :: !(default(Person) in c.load);"
+	const want = "Car(1).load holds null; if it never does, add invariant forall (c: Car) :: !(default(Person) in c.load);"
 	for _, typ := range []string{"set[Person]", "map[Person, int]"} {
 		for _, inv := range []string{vacuous, "forall (c: Car) :: !(default(Person) in c.load)"} {
 			prog, err := p.Parse(p.Source{Name: "hint.p", Text: fmt.Sprintf(src, typ, inv)})

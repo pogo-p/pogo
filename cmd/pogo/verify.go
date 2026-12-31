@@ -249,8 +249,7 @@ func searchReport(w io.Writer, r *p.VerifyResult) {
 			fmt.Fprintf(w, "NOT INDUCTIVE %s: %s breaks in %s from a state where the proof's invariants hold (%s)\n",
 				c.At.String(), c.What, c.Induction, c.World())
 		} else {
-			fmt.Fprintf(w, "COUNTEREXAMPLE %s: %s breaks after %d steps (%s)\n", c.At.String(), c.What,
-				len(c.Steps)-1, c.World())
+			fmt.Fprintf(w, "COUNTEREXAMPLE %s: %s breaks after %s (%s)\n", c.At.String(), c.What, c.After(), c.World())
 		}
 		for _, wl := range c.Witness {
 			fmt.Fprintf(w, "     where %s\n", wl)
@@ -311,6 +310,7 @@ func searchReport(w io.Writer, r *p.VerifyResult) {
 			}
 		}
 	}
+	steps, from := r.Search.Inductive()
 	if r.Search.Nothing() {
 		fmt.Fprintf(w, "FAIL search checked nothing: %s\n", r.Search.Uninhabited())
 	} else if len(r.Search.Untraced) > 0 {
@@ -321,14 +321,13 @@ func searchReport(w io.Writer, r *p.VerifyResult) {
 		fmt.Fprintf(w, "no counterexample%s for %s: no trace from the initial states (%s)", found,
 			strings.Join(r.Search.Untraced, ", "), r.Search.Traces())
 		if r.Search.Induction > 0 {
-			fmt.Fprintf(w, ", and none of %d steps breaks the induction from a state of up to %d machines and %d messages",
-				r.Search.Induction, r.Search.Machines, r.Search.Messages)
+			fmt.Fprintf(w, ", and none of %s breaks the induction from a state of %s", steps, from)
 		}
 		fmt.Fprintln(w)
 	}
 	if len(r.Search.Unstarted) > 0 {
-		fmt.Fprintf(w, "induction not searched at %s: the invariants hold in no state of up to %d machines and %d messages it runs from\n",
-			strings.Join(r.Search.Unstarted, "; "), r.Search.Machines, r.Search.Messages)
+		fmt.Fprintf(w, "induction not searched at %s: the invariants hold in no state of %s it runs from\n",
+			strings.Join(r.Search.Unstarted, "; "), from)
 	}
 	if len(r.Search.Unknown) > 0 {
 		fmt.Fprintf(w, "search incomplete: the solver gave up at %s\n", strings.Join(r.Search.Unknown, "; "))

@@ -48,6 +48,9 @@ type Counterexample struct {
 // World is the counterexample's world: "1 machine", "3 machines".
 func (c Counterexample) World() string { return machines(c.Machines) }
 
+// After counts the steps to where it breaks.
+func (c Counterexample) After() string { return plural(len(c.Steps)-1, "step") }
+
 func (c Counterexample) key() string { return c.What + "@" + c.At.String() }
 
 func machines(n int) string { return plural(n, "machine") }
@@ -119,6 +122,11 @@ func (s Search) Uninhabited() string {
 	return out
 }
 
+// Inductive says which steps the search for a counterexample to the induction took, and from what states.
+func (s Search) Inductive() (steps, from string) {
+	return plural(s.Induction, "step"), fmt.Sprintf("up to %s and %s", machines(s.Machines), plural(s.Messages, "message"))
+}
+
 // Traces says how deep the search for traces went in each world.
 func (s Search) Traces() string {
 	var parts []string
@@ -129,7 +137,7 @@ func (s Search) Traces() string {
 		case d < 0:
 			parts = append(parts, machines(i+1)+": none")
 		default:
-			parts = append(parts, fmt.Sprintf("%s: %d steps", machines(i+1), d))
+			parts = append(parts, machines(i+1)+": "+plural(d, "step"))
 		}
 	}
 	if len(parts) == 0 {
@@ -897,7 +905,7 @@ func (w world) solve(ctx context.Context, bin string, o VerifyOptions) ([]Counte
 	}
 	where := w.where
 	if w.u.kinds != nil {
-		where += fmt.Sprintf(", %d steps", gaveUp)
+		where += ", " + plural(gaveUp, "step")
 	}
 	return found, gaveUp - 1, []string{where}, nil
 }
@@ -1202,7 +1210,7 @@ func (v *verifier) inductionWorlds(st stuckStep, o VerifyOptions) []inductionWor
 				return nil
 			}
 			out = append(out, inductionWorld{world{u: u, prelude: u.v.prelude(nil),
-				where: fmt.Sprintf("%s, %s, %d messages", st.step, machines(n), k)}, n, k})
+				where: fmt.Sprintf("%s, %s, %s", st.step, machines(n), plural(k, "message"))}, n, k})
 		}
 	}
 	return out

@@ -25,7 +25,7 @@ func TestSearchReportSharedTrace(t *testing.T) {
 	got := b.String()
 	for want, n := range map[string]int{
 		"COUNTEREXAMPLE ": 3, "NOT INDUCTIVE ": 1, "NOT REPLAYED": 3, "1. charge": 2, "1. refund": 1,
-		"COUNTEREXAMPLE shop.p:2:1: assertion breaks after 1 steps (0 machines)\n     the same steps as for shop.p:1:1 above\n": 1,
+		"COUNTEREXAMPLE shop.p:2:1: assertion breaks after 1 step (0 machines)\n     the same steps as for shop.p:1:1 above\n": 1,
 	} {
 		if strings.Count(got, want) != n {
 			t.Errorf("%q isn't there %d times:\n%s", want, n, got)

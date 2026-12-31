@@ -37,7 +37,7 @@ const usage = `usage: pogo <command> [flags] [args]
 
 commands:
   check   run every selected test over random schedules; exit 1 on a bug
-  verify  prove the invariants for every reachable state with the SMT solver; exit 1 if one isn't proved
+  verify  (experimental) prove the invariants for every reachable state with the SMT solver; exit 1 if one isn't proved
   lint    find mistakes in P files, or in Go packages (experimental; default ./...); exit 1 on a finding
   explain (experimental) what the Go code alone says: components, calls leaving the process, their ctx, failures
   gen     (experimental) check that each func main's process stops, and write the P model of it to p/; exit 1 on a bug

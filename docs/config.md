@@ -63,6 +63,8 @@ Every key, with its default. Which one to change when: [tuning](tuning.md).
 
 ### verify
 
+[`pogo verify`](verify.md) is experimental: these keys may change in any release.
+
 | Key | Default | |
 |---|---|---|
 | `timeout` | 30s | per proof step |

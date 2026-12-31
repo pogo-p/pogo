@@ -20,4 +20,7 @@ such as an install script, has none.
 
 ## Docs
 
+- `pogo verify`: is now marked experimental. We still find bugs in it, so check your rules with `pogo check` too. It and its settings may change
+  in any release.
+
 ## Chores

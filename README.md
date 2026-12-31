@@ -29,7 +29,7 @@ You give it a model of your code, made of **machines**. A machine is much like a
 message at a time, and shares no memory with the others. Your goroutines, workers or services each become one. The model is written in
 [P](https://p-org.github.io/P/), a small language that takes [10 minutes to learn](docs/learn-p.md), and two commands check it:
 
-| | `pogo check` | `pogo verify` |
+| | `pogo check` | `pogo verify` (experimental) |
 |---|---|---|
 | **What it does** | runs your tests, with messages in many different orders | proves your rules, without running anything |
 | **You write** | a test: which machines to run | invariants: what must always be true |
@@ -154,6 +154,9 @@ The largest differences are where pogo can leave out the most orders of events, 
 pogo is on its way to 1.0. Until then we try to keep the frontend as stable as possible: the P it accepts, its commands and
 flags, and the keys of `.pogo.yml`. The [changelog](CHANGELOG.md) lists what does change. From 1.0 on, the frontend stays
 compatible.
+
+`pogo verify` is experimental, as are `pogo gen`, `pogo explain` and the lint rules for Go: they may change in any release, and we still find
+bugs in them. If you prove a rule, check it with `pogo check` too.
 
 ## Contributing
 

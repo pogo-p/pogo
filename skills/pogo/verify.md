@@ -1,4 +1,7 @@
-# Prove a rule of a P model
+# Prove a rule of a P model (experimental)
+
+> **`pogo verify` is experimental.** Its output may change in any release, and it still has bugs. Tell the user this with the result.
+> A proof doesn't replace `pogo check`: check the same rule with it too.
 
 `pogo verify` proves an `invariant` for every state that any number of machines can reach. Find the bugs first, with `pogo check -x`: a rule
 that is wrong can't be proved, and a proof takes longer. `pogo check` doesn't look at an `invariant`: write the rule as an `assert` or a

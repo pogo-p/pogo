@@ -82,7 +82,7 @@ run fails when a case differs from that list, for better or worse. If the new an
 | Path | What |
 |---|---|
 | `cmd/pogo` | the command line |
-| `internal/p` | P: parser, type checker, interpreter, `check` and `verify` |
+| `internal/p` | P: parser, type checker, interpreter, `check` and `verify` (experimental) |
 | `internal/smt` | runs cvc5 |
 | `internal/model` | loads a program, or the parts that `pogo gen` split a model into |
 | `internal/memory` | how much memory a run may take |

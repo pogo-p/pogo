@@ -17,7 +17,7 @@ var All = []Skill{
 	{"pogo", "start here: which of these to use, and how to tell the user the result", "SKILL"},
 	{"modeling", "write a small P model of code or of a design, with the rule that must hold", "modeling"},
 	{"check", "run the model in every order, read the trace of a bug, get a search to finish", "check"},
-	{"verify", "prove a rule for any number of machines: find the invariants it needs", "verify"},
+	{"verify", "(experimental) prove a rule for any number of machines: find the invariants it needs", "verify"},
 	{"lint", "mistakes in P files, and in how Go code uses context.Context", "lint"},
 	{"gen", "(experimental) does a Go program stop on SIGTERM?", "gen"},
 }

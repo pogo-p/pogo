@@ -1,5 +1,8 @@
 # pogo verify
 
+> Experimental: we still find and fix bugs in it. `pogo verify` and the `verify` keys of `.pogo.yml` may change in any release. Check the
+> same rule with [`pogo check`](check.md) too, and run your proofs again after an update.
+
 `pogo verify` proves that your `invariant`s hold in every state the program can reach, with any number of machines.
 
 ```sh

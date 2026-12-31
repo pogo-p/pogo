@@ -9,7 +9,7 @@ TLA+ has three main tools, and pogo has a counterpart for each:
 
 - **Searching:** on five protocols with the same steps, pogo is at least 7 times faster than TLC. It is faster than tlx on four, and tlx on the
   largest. Most TLA+ specs take larger steps than a P program: they have fewer states, and can hide bugs.
-- **Proving:** `pogo verify` proved 37 examples in 181 s, and TLAPS in 1,051 s. Small proofs are quicker in TLAPS, and
+- **Proving:** `pogo verify` proved 37 examples in 176 s, and TLAPS in 1,051 s. Small proofs are quicker in TLAPS, and
   proofs that take it 5 seconds or more are quicker in pogo.
 
 What each tool finds on the same specs is in
@@ -138,30 +138,30 @@ Both prove a protocol for any number of nodes. These are the 37 translated files
 
 | | `pogo verify` | TLAPS |
 |---|---|---|
-| Total time | 181 s | 1,051 s |
+| Total time | 176 s | 1,051 s |
 | Median time | 1.2 s | 0.7 s |
-| Total CPU time | 1,287 s | 2,252 s |
-| Median memory | 166 MB | 82 MB |
-| Most memory | 1.2 GB | 15.7 GB |
-| Faster on | 17 files | 20 files |
+| Total CPU time | 1,240 s | 2,252 s |
+| Median memory | 176 MB | 82 MB |
+| Most memory | 1.3 GB | 15.7 GB |
+| Faster on | 19 files | 18 files |
 
-Where TLAPS takes 5 seconds or more, pogo is faster on all 13 files; below that, on 4 of 24. Some of them:
+Where TLAPS takes 5 seconds or more, pogo is faster on all 13 files; below that, on 6 of 24. Some of them:
 
 | Example | `pogo verify` | TLAPS |
 |---|---|---|
-| tcp | 74.8 s | 535.4 s |
-| BPConProof | 8.2 s | 150.6 s |
-| Barriers | 23.2 s | 134.8 s |
+| tcp | 70.2 s | 535.4 s |
+| BPConProof | 8.1 s | 150.6 s |
+| Barriers | 23.5 s | 134.8 s |
 | bcastByz | 1.1 s | 30.7 s |
-| Peterson | 2.1 s | 25.9 s |
-| Boulanger | 16.1 s | 18.2 s |
-| KeyValueStore | 2.2 s | 0.9 s |
-| EWD840 | 7.7 s | 1.2 s |
+| Peterson | 1.3 s | 25.9 s |
+| Boulanger | 16.2 s | 18.2 s |
+| KeyValueStore | 2.1 s | 0.9 s |
+| EWD840 | 7.6 s | 1.2 s |
 
 - pogo's time is for the whole file, which often proves more than the TLAPS module: the properties of its TLC models too.
 - A TLAPS proof is written step by step, so the provers get small questions. pogo gets the invariants and finds the steps
   itself.
-- Left out: LamportMutex and EWD998, which TLAPS didn't finish in 22 GB (pogo: 2.8 s and 2.0 s, under 1 GB each); and
+- Left out: LamportMutex and EWD998, which TLAPS didn't finish in 22 GB (pogo: 2.7 s and 1.1 s, under 1 GB each); and
   PConProof, AllocatorImplementation and Elevator, whose TLAPS proofs have steps left open.
 
 ### Against TLC and tlx
@@ -171,15 +171,15 @@ verdict, on the 100 translated files with a TLC model. Each run may take 900 s a
 
 | | `pogo verify` | TLC | tlx |
 |---|---|---|---|
-| Total time | 598 s | 8,773 s | 4,639 s |
-| Median time | 1.87 s | 0.60 s | 0.04 s |
-| Median memory | 210 MB | 311 MB | 50 MB |
+| Total time | 585 s | 8,773 s | 4,639 s |
+| Median time | 1.31 s | 0.60 s | 0.04 s |
+| Median memory | 200 MB | 311 MB | 50 MB |
 | Most memory | 2.0 GB | 6.3 GB | 10 GB |
 | Out of time | 0 | 6 | 3 |
 | Out of memory | 0 | 0 | 2 |
 
 A small model is quicker to search. A search slows down as the model grows, and a proof doesn't, because it never lists
-states. Slush's three models, which pogo proves together in 2.1 s, each tool with its default settings and its own states:
+states. Slush's three models, which pogo proves together in 1.2 s, each tool with its default settings and its own states:
 
 | Model | States: TLC | States: tlx | TLC | tlx |
 |---|---|---|---|---|
@@ -187,7 +187,7 @@ states. Slush's three models, which pogo proves together in 2.1 s, each tool wit
 | Medium | 9,886,336 | 1,567,400 | 17 s | 0.3 s |
 | Large | 244,335,240 | 9,524,892 | 746 s | 2.7 s |
 
-It can go the other way: `tcp` takes pogo 75 s to prove, and TLC 0.4 s to search.
+It can go the other way: `tcp` takes pogo 70 s to prove, and TLC 0.4 s to search.
 
 ## What a proof costs to write
 

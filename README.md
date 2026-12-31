@@ -112,7 +112,7 @@ pogo replaces P's own tools: the language is the same, so P programs work as the
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-light.svg" />
-  <img src="docs/assets/bench-dark.svg" width="100%" alt="On P's tutorials, pogo checks 9.1 to 790 times faster than P and proves 2.8 to 30 times faster. On five protocols, pogo searches 7.6 to 200 times faster than TLC. It is 2.6 to 72 times faster than tlx on four, and 2.2 times slower on the largest. pogo proves 37 of TLA+'s examples in 181 seconds where TLAPS takes 1,051, but TLAPS is 6 times faster on EWD840." />
+  <img src="docs/assets/bench-dark.svg" width="100%" alt="On P's tutorials, pogo checks 9.4 to 790 times faster than P and proves 2.8 to 30 times faster. On five protocols, pogo searches 7.6 to 200 times faster than TLC. It is 2.6 to 72 times faster than tlx on four, and 2.2 times slower on the largest. pogo proves 37 of TLA+'s examples in 176 seconds where TLAPS takes 1,051, but TLAPS is 6 times faster on EWD840." />
 </picture>
 
 <sub>&#42; P's own proof has a mistake, so both tools ran <a href="docs/differences/tutorial-verdicts.md">a copy with it fixed</a>.</sub>
@@ -124,10 +124,10 @@ What the others take, beside pogo. 2x is twice as much, so smaller is better:
 
 | | **pogo** | P | TLA+ | Veil |
 |---|---|---|---|---|
-| **Time to `check`** | **1x** | 9.1x to 790x | TLC 7.6x to 200x<br />tlx 0.5x to 72x | 13x to 360x, and 6 to 8 s to build a checker |
-| **Time to `verify`** | **1x** | 2.8x to 30x | TLAPS 5.8x in total | 1.4x to 17x |
-| **Memory to `check`** | **1x**, from 30 MB | 5.2x to 8.4x | TLC 0.5x to 61x<br />tlx 0.7x to 120x | 1.7x to 61x |
-| **Memory to `verify`** | **1x**, mostly 100 to 400 MB, 2 GB at most | 4.7x to 16x | TLAPS 0.06x to 34x, 0.5x at the median | 1.5x to 4.2x |
+| **Time to `check`** | **1x** | 9.4x to 790x | TLC 7.6x to 200x<br />tlx 0.5x to 72x | 13x to 360x, and 6 to 8 s to build a checker |
+| **Time to `verify`** | **1x** | 2.8x to 30x | TLAPS 6.0x in total | 1.4x to 17x |
+| **Memory to `check`** | **1x**, from 30 MB | 4.8x to 8.4x | TLC 0.5x to 61x<br />tlx 0.7x to 120x | 1.7x to 61x |
+| **Memory to `verify`** | **1x**, mostly 100 to 400 MB, 2 GB at most | 4.8x to 15x | TLAPS 0.06x to 33x, 0.5x at the median | 1.5x to 4.2x |
 
 The largest differences are where pogo can leave out the most orders of events, because they can't matter.
 

@@ -197,12 +197,12 @@ var (
 	againstP = []against{
 		{"pogo check", "20,000 schedules in seconds: shorter is better", []string{"P", "pogo"}, " s", []row{
 			{"TwoPhaseCommit", []float64{47.4, .06}, []string{"790x"}}, {"Paxos", []float64{44.1, .06}, []string{"740x"}},
-			{"ClientServer", []float64{115.4, .29}, []string{"400x"}}, {"Raft", []float64{60.9, 2.52}, []string{"24x"}},
-			{"EspressoMachine", []float64{38.8, 3.19}, []string{"12x"}}, {"FailureDetector", []float64{56, 6.19}, []string{"9.1x"}},
+			{"ClientServer", []float64{115.4, .29}, []string{"400x"}}, {"Raft", []float64{60.9, 2.38}, []string{"26x"}},
+			{"EspressoMachine", []float64{38.8, 3.16}, []string{"12x"}}, {"FailureDetector", []float64{56, 5.99}, []string{"9.4x"}},
 		}},
 		{"pogo verify", "seconds: shorter is better", []string{"P", "pogo"}, " s", []row{
 			{"ShardedKV*", []float64{4.74, .16}, []string{"30x"}}, {"ChainReplication", []float64{6.28, .33}, []string{"19x"}},
-			{"TwoPhaseCommit", []float64{22.4, 1.26}, []string{"18x"}}, {"DistributedLock*", []float64{3.26, 1.17}, []string{"2.8x"}},
+			{"TwoPhaseCommit", []float64{22.4, 1.25}, []string{"18x"}}, {"DistributedLock*", []float64{3.26, 1.17}, []string{"2.8x"}},
 		}},
 	}
 	againstTLA = []against{
@@ -214,8 +214,8 @@ var (
 			{"Poll, the largest", []float64{704, 39.1, 85}, []string{"8.3x TLC", "0.46x tlx"}},
 		}},
 		{"pogo verify", "seconds: shorter is better", []string{"TLAPS", "pogo"}, " s", []row{
-			{"All 37 proofs", []float64{1051, 181}, []string{"5.8x"}}, {"tcp", []float64{535.4, 74.8}, []string{"7.2x"}},
-			{"Paxos (BPConProof)", []float64{150.6, 8.22}, []string{"18x"}}, {"EWD840", []float64{1.23, 7.7}, []string{"0.16x"}},
+			{"All 37 proofs", []float64{1051, 176}, []string{"6.0x"}}, {"tcp", []float64{535.4, 70.2}, []string{"7.6x"}},
+			{"Paxos (BPConProof)", []float64{150.6, 8.11}, []string{"19x"}}, {"EWD840", []float64{1.23, 7.56}, []string{"0.16x"}},
 		}},
 	}
 )
@@ -223,7 +223,7 @@ var (
 func bench(t theme) string {
 	var b strings.Builder
 	const width, height, inner = 1200, 651.0, 522.0
-	canvasWide(&b, t, width, height+40, "pogo beside P and TLA+", "Left, seconds taken by P and pogo on P's tutorials: pogo is 9.1 to 790 times faster at checking, and 2.8 to 30 times faster at proving. Right, TLA+: on five protocols, pogo searches 7.6 to 200 times faster than TLC; it is 2.6 to 72 times faster than tlx on four, and 2.2 times slower on the largest. pogo proves 37 examples in 181 seconds where TLAPS takes 1,051, but TLAPS is 6 times faster on EWD840.", "")
+	canvasWide(&b, t, width, height+40, "pogo beside P and TLA+", "Left, seconds taken by P and pogo on P's tutorials: pogo is 9.4 to 790 times faster at checking, and 2.8 to 30 times faster at proving. Right, TLA+: on five protocols, pogo searches 7.6 to 200 times faster than TLC; it is 2.6 to 72 times faster than tlx on four, and 2.2 times slower on the largest. pogo proves 37 examples in 176 seconds where TLAPS takes 1,051, but TLAPS is 6 times faster on EWD840.", "")
 	fills := map[string]string{"P": t.dim, "TLAPS": t.dim, "TLC": t.dim, "tlx": t.mid, "pogo": t.brand}
 	text := func(x, y, size float64, font, fill, extra, words string) {
 		fmt.Fprintf(&b, `<text class="%s" x="%g" y="%g" font-size="%g" fill="%s"%s>%s</text>`, font, x, y, size, fill, extra, words)

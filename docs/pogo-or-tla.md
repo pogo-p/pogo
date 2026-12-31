@@ -39,7 +39,7 @@ between. That finds bugs which a spec with large steps leaves out, but there are
 |---|---|---|
 | **Search**: a lock, 6 clients | 5.1 s, 2.1 GB | TLC 38 s, 4.2 GB; tlx 18 s, 6.0 GB |
 | **Search**: a poll, 4 nodes | 85 s, 12 GB | TLC 704 s, 5.9 GB; tlx 39 s, 8.3 GB |
-| **37 proofs**, in total | 181 s | TLAPS 1,051 s |
+| **37 proofs**, in total | 176 s | TLAPS 1,051 s |
 
 - For the searches, [the TLA+ spec takes the P program's steps](benchmarks-tla.md#the-same-protocols), at the same size. pogo needs fewer
   states, as it leaves out orders that can't matter: on a two-phase commit it needs 0.5 million, and the spec has 23 million.

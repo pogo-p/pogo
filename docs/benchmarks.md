@@ -17,12 +17,12 @@ time; `p compile` isn't counted.
 
 | Tutorial | Test | P | pogo, 1 worker | Speedup | pogo, 8 workers | Speedup |
 |---|---|---:|---:|---:|---:|---:|
-| 1_ClientServer | tcMultipleClients | 115.4 | 1.72 | 67x | 0.29 | 400x |
+| 1_ClientServer | tcMultipleClients | 115.4 | 1.68 | 69x | 0.29 | 400x |
 | 2_TwoPhaseCommit | tcSingleClientNoFailure | 47.4 | 0.37 | 130x | 0.06 | 790x |
-| 3_EspressoMachine | tcSaneUserUsingCoffeeMachine | 38.8 | 19.9 | 1.9x | 3.19 | 12x |
-| 4_FailureDetector | tcTest_FailureDetector | 56.0 | 36.4 | 1.5x | 6.19 | 9.1x |
-| 5_Paxos | testBasicPaxos3on5 | 44.1 | 0.33 | 130x | 0.06 | 740x |
-| 6_Raft | oneClientOneServerReliable | 60.9 | 15.4 | 4.0x | 2.52 | 24x |
+| 3_EspressoMachine | tcSaneUserUsingCoffeeMachine | 38.8 | 19.8 | 2.0x | 3.16 | 12x |
+| 4_FailureDetector | tcTest_FailureDetector | 56.0 | 35.5 | 1.6x | 5.99 | 9.4x |
+| 5_Paxos | testBasicPaxos3on5 | 44.1 | 0.31 | 140x | 0.06 | 740x |
+| 6_Raft | oneClientOneServerReliable | 60.9 | 14.9 | 4.1x | 2.38 | 26x |
 | BasicPaxos (19_03_15) | testBasicConsensus | 9.81 | 0.12 | 82x | 0.04 | 250x |
 | BasicPaxos (20_05_17) | tcBasicConsensus | 10.7 | 0.12 | 89x | 0.04 | 270x |
 | Common/SharedMemory | testLB_1 | 38.9 | 0.31 | 130x | 0.06 | 650x |
@@ -39,14 +39,14 @@ Peak memory, MB:
 | Tutorial | P | pogo, 1 worker | pogo, 8 workers |
 |---|---:|---:|---:|
 | 1_ClientServer | 190 | 25 | 28 |
-| 2_TwoPhaseCommit | 199 | 26 | 28 |
+| 2_TwoPhaseCommit | 199 | 25 | 28 |
 | 3_EspressoMachine | 202 | 24 | 26 |
 | 4_FailureDetector | 190 | 26 | 28 |
-| 5_Paxos | 182 | 24 | 27 |
-| 6_Raft | 244 | 28 | 29 |
-| BasicPaxos (19_03_15) | 136 | 24 | 26 |
-| BasicPaxos (20_05_17) | 134 | 24 | 26 |
-| Common/SharedMemory | 174 | 24 | 26 |
+| 5_Paxos | 182 | 25 | 27 |
+| 6_Raft | 244 | 27 | 29 |
+| BasicPaxos (19_03_15) | 136 | 26 | 28 |
+| BasicPaxos (20_05_17) | 134 | 26 | 28 |
+| Common/SharedMemory | 174 | 24 | 28 |
 
 ## verify
 
@@ -55,14 +55,14 @@ Peak memory, MB:
 | Proof | P | pogo | Speedup | P, MB | pogo, MB |
 |---|---:|---:|---:|---:|---:|
 | 1_ChainReplicationVerification | 6.28 | 0.33 | 19x | 1722 | 173 |
-| 2_TwoPhaseCommitVerification/Rounds | 5.78 | 1.15 | 5.0x | 1757 | 172 |
-| 2_TwoPhaseCommitVerification/Single | 22.4 | 1.26 | 18x | 2191 | 141 |
-| 3_RingLeaderVerification\* | can't compile | 0.18 | | | 117 |
-| 4_Paxos\* | can't compile | 2.86 | | | 418 |
-| 5_Consensus\* | not proven | 1.15 | | 1101 | 145 |
+| 2_TwoPhaseCommitVerification/Rounds | 5.78 | 1.19 | 4.9x | 1757 | 171 |
+| 2_TwoPhaseCommitVerification/Single | 22.4 | 1.25 | 18x | 2191 | 146 |
+| 3_RingLeaderVerification\* | can't compile | 0.18 | | | 127 |
+| 4_Paxos\* | can't compile | 2.84 | | | 423 |
+| 5_Consensus\* | not proven | 1.15 | | 1101 | 135 |
 | 6_DistributedLock\* | 3.26 | 1.17 | 2.8x | 641 | 128 |
-| 7_ShardedKV\* | 4.74 | 0.16 | 30x | 655 | 140 |
-| 8_LockServer | 6.28 | 0.27 | 23x | 1451 | 111 |
+| 7_ShardedKV\* | 4.74 | 0.16 | 30x | 655 | 136 |
+| 8_LockServer | 6.28 | 0.27 | 23x | 1451 | 125 |
 
 \* Needed fixes: the proof as P ships it doesn't hold, so both tools ran the corrected copy in `testdata/pogo/verify`.
 [What was wrong with each](differences/tutorial-verdicts.md).

@@ -25,7 +25,7 @@ work in both, and you can switch back.
 
 On P's own tutorials, with 8 workers or solvers each:
 
-- `pogo check` is 9.1 to 790 times faster, and 1.5 to 130 times with one worker. Programs whose runs are very long, such as
+- `pogo check` is 9.4 to 790 times faster, and 1.6 to 140 times with one worker. Programs whose runs are very long, such as
   4_FailureDetector, gain the least.
 - `pogo verify` is 2.8 to 30 times faster on the proofs that both tools finish. A proof that fails can take pogo longer than P, as
   it also looks for a counterexample.

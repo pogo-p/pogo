@@ -1973,10 +1973,7 @@ func (v *verifier) defaultStart() *startCheck {
 	zero := func(vs *VarStmt) term { return v.s.zero(v.s.ty(vs.Type), vs.Pos) }
 	for _, m := range v.s.machines() {
 		q.assume(quant("exists", []term{r}, []string{sortM}, kindIs(r, m)))
-		var set map[string]bool // an init condition may give what the start entry sets
-		if e := m.Start.Entry; e != nil && e.Body != nil {
-			set = v.modifiedIn(e.Body, true).fields
-		}
+		set := v.startSets(m) // an init condition may give these
 		for _, vs := range m.Vars {
 			for _, n := range vs.Names {
 				if !set[n] {
@@ -2012,6 +2009,27 @@ func (v *verifier) startStates(q *query, g *globals) {
 	for _, sp := range v.s.specs() {
 		q.assume(eq(g.spec[sp], con("s", sp.Name, sp.Start.Name)))
 	}
+}
+
+// startSets are m's variables that its start entry may set, itself or in the handler of what it raises.
+func (v *verifier) startSets(m *MachineDecl) map[string]bool {
+	set, seen := map[string]bool{}, map[*FunDecl]bool{}
+	var run func(f *FunDecl)
+	run = func(f *FunDecl) {
+		if f == nil || f.Body == nil || seen[f] {
+			return
+		}
+		seen[f] = true
+		mod := v.modifiedIn(f.Body, true)
+		maps.Copy(set, mod.fields)
+		for ev := range mod.raises {
+			if t := m.Start.On[ev]; t != nil {
+				run(t.Fun)
+			}
+		}
+	}
+	run(m.Start.Entry)
+	return set
 }
 
 // startCheck is defaultStart's query: the start, each init condition's commands and position, and where and how to

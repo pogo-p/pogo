@@ -400,20 +400,24 @@ func TestVerifyMachineVarConsistency(t *testing.T) {
 }
 
 // TestVerifyDefaultStart: verify warns, naming them, of init conditions no start at P's default values satisfies, but
-// not of a variable the start entry sets.
+// not of a variable the start entry sets, itself or by an event it raises.
 func TestVerifyDefaultStart(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, entry, inits, want string }{
 		{"starts at -1", "", "init-condition forall (m: M) :: m.n == -1;", "t.p:3:16: no start "},
 		{"starts at 0", "", "init-condition forall (m: M) :: m.n == 0;", ""},
 		{"entry sets -1", "entry { n = -1; }", "init-condition forall (m: M) :: m.n == -1;", ""},
+		{"what it raises sets -1", "entry { raise eA; } on eA do { raise eB; } on eB do { n = -1; }",
+			"init-condition forall (m: M) :: m.n == -1;", ""},
+		{"what it doesn't raise sets -1", "entry { raise eA; } on eA do { } on eB do { n = -1; }",
+			"init-condition forall (m: M) :: m.n == -1;", "t.p:3:16: no start "},
 		{"one of two", "", "init-condition forall (m: M) :: !m.b;\ninit-condition forall (m: M) :: m.b;", "t.p:4:16: no start "},
 		{"only together", "", "init-condition f() == 0 || forall (m: M) :: m.b;\ninit-condition f() == 1 || forall (m: M) :: m.b;",
 			"t.p:3:25: no start with every machine's variables at P's default values satisfies the init conditions together"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			prog, err := parse(t, "pure f(): int;\nmachine M { var n: int; var b: bool; start state S { "+c.entry+" } }\n"+
+			prog, err := parse(t, "pure f(): int; event eA; event eB;\nmachine M { var n: int; var b: bool; start state S { "+c.entry+" } }\n"+
 				c.inits+"\nTheorem T { invariant t: forall (m: M) :: m == m; }")
 			if err != nil {
 				t.Fatal(err)

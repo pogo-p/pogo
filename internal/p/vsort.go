@@ -84,6 +84,7 @@ type ctor struct {
 	val        Value        // a constant's value; for an action, its name
 	machine    *MachineDecl // for a machine kind
 	tuple      *ty          // for a tuple
+	payload    Value        // an event's, by default
 	goTo       bool         // a goto's action
 	some, none bool         // an option's
 	seq        bool         // a seq's: its length and elements
@@ -247,9 +248,9 @@ func (s *sorts) emptyArr(e *ty, pos Pos) term {
 	return con("empty", strconv.Itoa(k))
 }
 
-// hasDefault says z holds a default or an empty array that is a constant, not a value. In a finite world only a label's default is.
+// hasDefault says z holds a default or an empty array that is a constant, not a value. In a finite world every default is a value.
 func hasDefault(z term, finite bool) bool {
-	return z == con("default", "Label") || !finite && strings.HasPrefix(z.text, "|default.") || strings.HasPrefix(z.text, "|empty.") ||
+	return !finite && strings.HasPrefix(z.text, "|default.") || strings.HasPrefix(z.text, "|empty.") ||
 		slices.ContainsFunc(z.args, func(a term) bool { return hasDefault(a, finite) })
 }
 
@@ -581,7 +582,7 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 	// The actions' payload sorts are computed first, so every tuple and option they need is numbered.
 	var acts []string
 	for _, ev := range s.events() {
-		s.ctors[bare(sym("ev", ev))] = ctor{val: EventV(ev)}
+		s.ctors[bare(sym("ev", ev))] = ctor{val: EventV(ev), payload: Default(s.prog.Events[ev].Payload)}
 		if p := s.payload(ev); p != nil {
 			acts = append(acts, "("+sym("ev", ev)+" ("+sym("pay", ev)+" "+s.of(p, s.prog.Events[ev].Pos)+"))")
 		} else {
@@ -709,7 +710,12 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 	for k, f := range s.keyFns.list {
 		out = append(out, "(declare-fun "+sym("keys", strconv.Itoa(k))+" ("+f[0]+") (Seq "+f[1]+"))")
 	}
-	out = append(out, "(declare-const "+sym("default", "Label")+" "+sortLabel+")")
+	noEvent, unsent := sym("default", "Label"), label(nullM, con("ev", haltEvent), atom("1")).String()
+	if finite { // neither a message, as none goes to null, nor an event's name, whose count is 0
+		out = append(out, "(define-fun "+noEvent+" () "+sortLabel+" "+unsent+")")
+	} else {
+		out = append(out, "(declare-const "+noEvent+" "+sortLabel+")")
+	}
 	for _, f := range slices.Sorted(slices.Values(s.foreign.list)) {
 		if !finite {
 			out = append(out, "(declare-const "+sym("default", "F", f)+" "+sym("F", f)+")")
@@ -723,7 +729,8 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 		a, j, z := con("empty", strconv.Itoa(k)), boundVar("j"), s.zero(e, Pos{})
 		is := quantPat([]term{j}, []string{sortInt}, eq(sel(a, j), z), sel(a, j))
 		if finite && !hasDefault(z, true) {
-			is = eq(a, app("(as const "+s.arrOf(e, Pos{})+")", z)) // a value: no quantifier for the solver to give up on
+			z = atom(strings.ReplaceAll(z.String(), noEvent, unsent)) // cvc5 takes no defined name there
+			is = eq(a, app("(as const "+s.arrOf(e, Pos{})+")", z))    // a value: no quantifier for the solver to give up on
 		}
 		out = append(out, "(declare-const "+a.text+" "+s.arrOf(e, Pos{})+")", "(assert "+is.String()+")")
 	}

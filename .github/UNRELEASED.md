@@ -27,6 +27,7 @@ such as an install script, has none.
   Parse Error`.
 - `pogo verify`: a search of several worlds at once no longer crashes now and then (`concurrent map writes`) with an abstract type.
 - `pogo verify`: no longer crashes where the result of a function that returns nothing is used, such as `f() == null`: it is null.
+- `pogo verify`: a trace shows null of type `event` as `null`, not as an event, and an event that a variable holds by its name.
 
 ## Docs
 

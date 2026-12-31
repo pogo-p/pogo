@@ -134,6 +134,13 @@ func (s *sorts) valueTerm(t *ty, v Value, pos Pos) (term, bool) {
 		if v == Null {
 			return nullM, true
 		}
+	case kEvent:
+		if v == Null {
+			return s.zero(t, pos), true
+		}
+		if ev, ok := v.(EventV); ok {
+			return s.eventVal(string(ev), pos), true
+		}
 	case kForeign:
 		if v == Null {
 			return s.zero(t, pos), true

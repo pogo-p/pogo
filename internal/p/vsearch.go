@@ -1747,7 +1747,7 @@ func (p printer) value(v smt.Sexp) Value {
 	}
 	head := bare(l[0].Atom)
 	if head == "label" && len(l) == 4 {
-		return StrV(p.label(v))
+		return p.event(v)
 	}
 	c, ok := p.ctors[head]
 	switch {
@@ -1889,6 +1889,25 @@ func (t totalV) String() string {
 // label prints a label: its action, target and count.
 func (p printer) label(l smt.Sexp) string {
 	return p.print(l.List[2]) + " to " + p.print(l.List[1]) + " (label " + p.print(l.List[3]) + ")"
+}
+
+// event is label l as a value of type event: null, an event's name (as eventVal has them), or a message.
+func (p printer) event(l smt.Sexp) Value {
+	act := l.List[2]
+	if p.value(l.List[1]) == Null {
+		pay := Null
+		if act.IsList {
+			act, pay = act.List[0], p.value(act.List[1])
+		}
+		c := p.ctors[bare(act.Atom)]
+		switch n := p.value(l.List[3]); {
+		case n == IntV(1) && c.val == EventV(haltEvent):
+			return Null
+		case n == IntV(0) && c.payload != nil && Equal(pay, c.payload):
+			return c.val
+		}
+	}
+	return StrV(p.label(l))
 }
 
 // message prints a sent label as "event payload to target", or "" for a goto, which isn't a message.

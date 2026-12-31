@@ -123,3 +123,28 @@ func TestSolvedAbstract(t *testing.T) {
 		})
 	}
 }
+
+// TestSolvedEvent: a trace has null and the names of events in variables of type event, as the interpreter does.
+func TestSolvedEvent(t *testing.T) {
+	event := func(body string) string {
+		return steps("event eNext;\nevent eB: int;\npure ok(e: event): bool;\n",
+			"var a: event; var b: event; var s: seq[event]; var t: (e: event, n: int); var x: any;", "()", body)
+	}
+	for name, src := range map[string]string{
+		"null":            event("if (a == null) {\nassert b == null; // fails\n}"),
+		"not null":        event("if (a != null) {\nassert b != null; // fails\n}"),
+		"no event":        event("if (a == null) {\nassert a != eB;\nassert a != halt;\nassert a == default(event);\n}"),
+		"assigned":        event("a = null;\nassert a == null;\nassert a != b; // fails"),
+		"a name":          event("a = eB;\nassert a != null;\nassert a == eB;\nassert a != b; // fails"),
+		"in a later step": event("a = null;\nb = eB;\nsend this, eNext;\n}\nfun next() {\nassert a == null;\nassert b != eB; // fails"),
+		"in a tuple":      event("if (t.e == null) {\nassert t.n == 0; // fails\n}"),
+		"in a seq":        event("if (sizeof(s) == 1) {\nassert s[0] != null; // fails\n}"),
+		"in any":          event("x = a;\nassert x != null; // fails"),
+		"given to a pure": event("if (a == null) {\nassert ok(a); // fails\n}\nif (b == eB) {\nassert ok(b); // fails\n}"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			solves(t, src)
+		})
+	}
+}

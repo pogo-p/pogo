@@ -840,6 +840,14 @@ func TestVerifyAbstractExplored(t *testing.T) {
 	})
 }
 
+// TestVerifyEventNull: a trace shows null of type event as null.
+func TestVerifyEventNull(t *testing.T) {
+	runVariants(t, "machine M { var e: event; start state S { entry { assert e != null; } } }\nProof { prove default; }\n", []variant{
+		{"null", "", "", vset("strategy=search", "machines=1", "explore=0"), 1,
+			"the last one fails\n     initial\n          M(1) S, e = null\n"},
+	})
+}
+
 // TestVerifyNoResult: a function without a result gives null.
 func TestVerifyNoResult(t *testing.T) {
 	runVariants(t, "machine M { start state S { entry { assert f() == null; } } fun f() { } }\nProof { prove default; }\n", []variant{

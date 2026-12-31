@@ -97,7 +97,7 @@ func (g *randomHandler) block(depth int, loop bool) {
 
 func (g *randomHandler) stmt(depth int, loop bool) {
 	w := func(format string, args ...any) { fmt.Fprintf(&g.b, format+" ", args...) }
-	k := g.IntN(42)
+	k := g.IntN(43)
 	switch {
 	case k < 8:
 		w("%s = %s;", g.one("x", "y", "u", "v"), g.num(2))
@@ -151,7 +151,10 @@ func (g *randomHandler) stmt(depth int, loop bool) {
 		w("Swap();")
 	case k < 41: // may fail
 		w("%s", g.one("u = q["+g.num(1)+"];", "v = m["+g.num(1)+"];", "assert "+g.cond(1)+";", "u = v / "+g.num(1)+";",
-			"q -= ("+g.num(1)+");", "m += ("+g.num(1)+", "+g.num(1)+");", "q["+g.num(1)+"] = u;", "v = choose(s2);"))
+			"q -= ("+g.num(1)+");", "m += ("+g.num(1)+", "+g.num(1)+");", "q["+g.num(1)+"] = u;", "v = choose(s2);",
+			"assert exists (a: M) :: a == this && a."+g.one("x", "y")+g.one(" < ", " == ", " != ")+g.one("u", "v", "0", "1")+";"))
+	case k < 42: // a rule reads what the handler wrote
+		w("assert forall (a: M) :: a == this ==> a.x == x && a.y == y && a.s == s && a.m2 == m2 && a.t == t;")
 	default:
 		w("u = Bump(v) - Calc(u, %s);", g.num(1))
 	}

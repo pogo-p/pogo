@@ -1246,13 +1246,11 @@ type took struct {
 func (v *verifier) take(q *query, pre *globals, h handler, l, this term, kept []*Invariant, split bool) took {
 	m, s, ev := h.m, h.s, h.ev
 	st := v.load(q, pre, m, this)
+	st.g.recv = store(st.g.recv, l, smtTrue)
 	pn := len(q.picks)
-	x := &exec{v: v, q: q, self: m, state: s, this: this, preSent: pre.sent, loaded: map[string][2]term{}}
-	for f, val := range st.mfields {
-		x.loaded[f] = [2]term{val, pre.fields[m][f]}
-	}
+	x := &exec{v: v, q: q, self: m, state: s, this: this, pre: pre}
 	if kept != nil { // a proof's step, its loops recorded even when they keep nothing
-		x.kept = &keep{kept, l, ev != "", v.leavesTo(h), split}
+		x.kept = &keep{kept, v.leavesTo(h), split}
 	}
 	at := s.Pos
 	switch { // what the handler gets is typed
@@ -1271,7 +1269,6 @@ func (v *verifier) take(q *query, pre *globals, h handler, l, this term, kept []
 		at = h.wait.pos
 		fall = x.resumeAt(st, h.wait, ev, payOf(v.s, ev, l))
 	case ev == "":
-		st.g.recv = store(st.g.recv, l, smtTrue)
 		fall = st
 		if p := v.closedEntry(m, s); kept != nil && p != nil { // a proof's step: the search encodes it
 			fall = x.closedEnds(st, p, s.Entry.Pos)
@@ -1287,7 +1284,7 @@ func (v *verifier) take(q *query, pre *globals, h handler, l, this term, kept []
 		at = t.Pos
 		fall = x.trans(st, t, payOf(v.s, ev, l), ev, t.Pos)
 	}
-	return v.commit(q, x, fall, l, ev != "", at, pn)
+	return v.commit(q, x, fall, at, pn)
 }
 
 // load is machine this, of kind m, about to run a handler in state pre.
@@ -1304,12 +1301,12 @@ func (v *verifier) load(q *query, pre *globals, m *MachineDecl, this term) *ssta
 	for _, f := range slices.Sorted(maps.Keys(pre.fields[m])) {
 		st.mfields[f] = q.define(v.varSort(m, f), f, sel(pre.fields[m][f], this))
 	}
+	st.run = &running{m, this, maps.Clone(st.mfields)}
 	return st
 }
 
-// commit ends x's handler, which fell through on fall and left on x.leaves: the machine's state and variables are
-// stored, and an event's label l received (recv).
-func (v *verifier) commit(q *query, x *exec, fall *sstate, l term, recv bool, at Pos, pn int) took {
+// commit ends x's handler, which fell through on fall and left on x.leaves, and stores the machine's state and variables.
+func (v *verifier) commit(q *query, x *exec, fall *sstate, at Pos, pn int) took {
 	var ends []*sstate
 	if fall != nil {
 		ends = append(ends, fall)
@@ -1321,7 +1318,7 @@ func (v *verifier) commit(q *query, x *exec, fall *sstate, l term, recv bool, at
 	}
 	t := took{at: at, looped: x.looped, sends: x.sends, gotos: x.gotos, picks: slices.Clip(q.picks[pn:])}
 	if post != nil {
-		t.post = x.stored(post, l, recv)
+		t.post = x.stored(post)
 	}
 	return t
 }
@@ -1347,8 +1344,8 @@ func (v *verifier) leavesTo(h handler) *StateDecl {
 	return nil
 }
 
-// stored is the state with st's machine state and variables written back, and label l received when recv.
-func (x *exec) stored(st *sstate, l term, recv bool) *globals {
+// stored is the state with st's machine state and variables written back.
+func (x *exec) stored(st *sstate) *globals {
 	m, this := x.self, x.this
 	g := st.g.clone()
 	if x.q.seeking { // cvc5 finds traces up to twice as fast with every variable stored, changed or not
@@ -1357,16 +1354,10 @@ func (x *exec) stored(st *sstate, l term, recv bool) *globals {
 			g.fields[m][f] = app("store", g.fields[m][f], this, val)
 		}
 	} else {
-		g.st[m] = store(g.st[m], this, st.mstate)
-		for f, val := range st.mfields {
-			// Unchanged: an identity store stalls cvc5 on frame steps.
-			if x.loaded[f] != [2]term{val, g.fields[m][f]} {
-				g.fields[m][f] = store(g.fields[m][f], this, val)
-			}
+		g.st[m] = st.statesAt(m)
+		for f := range st.mfields {
+			g.fields[m][f] = st.fieldsAt(m, f)
 		}
-	}
-	if recv {
-		g.recv = store(g.recv, l, smtTrue)
 	}
 	return g
 }

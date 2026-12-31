@@ -1372,6 +1372,20 @@ test tc [main=M]: { M };
 	})
 }
 
+// TestVerifyRuleInHandler: a rule in the middle of a handler is about what the handler did so far.
+func TestVerifyRuleInHandler(t *testing.T) {
+	proof, search := vset("strategy=proof", "timeout=1s"), vset("strategy=search", "machines=1")
+	runVariants(t, `
+machine M { var x: int; start state S { entry { x = 1; assert forall (m: M) :: m == this ==> m.x == 1; x = 0; } } }
+init-condition forall (m: M) :: m.x == 0;
+invariant zero: forall (m: M) :: m.x == 0;
+`, []variant{
+		{"right", "m.x == 1", "m.x == 1", proof, 0, "verified"},
+		{"wrong", "m.x == 1", "m.x == 0", proof, 1, "not verified"},
+		{"wrong, run", "m.x == 1", "m.x == 0", search, 1, "COUNTEREXAMPLE"},
+	})
+}
+
 // TestVerifyLoopKeepsKind: a Car-typed local a loop sets is still a Car after it, so the repro's eGo, sent to it,
 // goes to a Car with no `best is Car` loop invariant.
 func TestVerifyLoopKeepsKind(t *testing.T) {

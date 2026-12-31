@@ -299,8 +299,8 @@ func (x *exec) index(st *sstate, i, n term, pos Pos) term {
 
 // nested runs another machine's or state's handler inside x's: same query and call bookkeeping, its own paths.
 func (x *exec) nested(self *MachineDecl, state *StateDecl, entering map[*StateDecl]bool) *exec {
-	return &exec{v: x.v, q: x.q, logical: x.logical, self: self, state: state, preSent: x.preSent, in: x.inlining(),
-		depth: x.depth, entering: entering}
+	return &exec{v: x.v, q: x.q, logical: x.logical, self: self, state: state, pre: x.pre,
+		in: x.inlining(), depth: x.depth, entering: entering}
 }
 
 // inlining is a handler's call and loop bookkeeping, shared with the handlers nested in it.
@@ -339,8 +339,9 @@ func (q *query) assertion(t term, what string, at Pos) *obligation {
 // sstate is the symbolic state at a program point.
 type sstate struct {
 	g       *globals
-	mstate  term            // the running machine's state, committed to g when the handler ends
-	mfields map[string]term // its variables, likewise
+	run     *running        // the machine whose handler runs; nil between steps
+	mstate  term            // its state, committed to g when the handler ends: rules read statesAt
+	mfields map[string]term // its variables, likewise: rules read fieldsAt
 	locals  map[string]term
 	lsort   map[string]string // the current function's locals' sorts
 	bound   map[string]term   // the terms bound variables stand for
@@ -351,8 +352,32 @@ type sstate struct {
 }
 
 func (s *sstate) clone(pc term) *sstate {
-	return &sstate{g: s.g.clone(), mstate: s.mstate, mfields: maps.Clone(s.mfields), locals: maps.Clone(s.locals),
+	return &sstate{g: s.g.clone(), run: s.run, mstate: s.mstate, mfields: maps.Clone(s.mfields), locals: maps.Clone(s.locals),
 		lsort: s.lsort, bound: maps.Clone(s.bound), pc: pc, posted: s.posted}
+}
+
+// running is machine this, of kind m, and its variables as its handler began.
+type running struct {
+	m      *MachineDecl
+	this   term
+	loaded map[string]term
+}
+
+// fieldsAt is variable f of every machine of kind m, with what the running handler wrote.
+func (s *sstate) fieldsAt(m *MachineDecl, f string) term {
+	// Unchanged: an identity store stalls cvc5 on frame steps.
+	if s.run == nil || s.run.m != m || s.mfields[f] == s.run.loaded[f] {
+		return s.g.fields[m][f]
+	}
+	return store(s.g.fields[m][f], s.run.this, s.mfields[f])
+}
+
+// statesAt is the state of every machine of kind m, as fieldsAt.
+func (s *sstate) statesAt(m *MachineDecl) term {
+	if s.run == nil || s.run.m != m {
+		return s.g.st[m]
+	}
+	return store(s.g.st[m], s.run.this, s.mstate)
 }
 
 // bind makes bound variable name stand for term, until the returned func restores what it stood for before.
@@ -387,7 +412,7 @@ type exec struct {
 	self      *MachineDecl
 	state     *StateDecl // the state whose handler runs: a goto runs its exit
 	this      term
-	preSent   term                // sent when the handler began: `new` quantifiers range over the difference
+	pre       *globals            // when the handler began: `new` quantifiers range over what was sent since
 	leaves    []*sstate           // paths that left the handler by a goto inside a call
 	in        *inlining           // nil until a call: x.inlining()
 	entering  map[*StateDecl]bool // a spec's states whose entries are running: entering one again may never end
@@ -401,15 +426,12 @@ type exec struct {
 	escaped   map[escape]*pending // gotos and raises recursion may make, run once the handler ends
 	escaping  map[escape]bool     // the escapes whose runs led to the code running
 	kept      *keep               // a step's invariants, which its loops without invariants keep; nil for none
-	loaded    map[string][2]term  // each variable's value and array as the handler began: unchanged ones aren't stored back
 	entry     *sstate             // while a foreach's invariants are encoded, the state it began in, for old(x)
 }
 
-// keep is a step's invariants, and the label its handler takes (received if recv).
+// keep is the step's invariants that its loops keep.
 type keep struct {
 	invs  []*Invariant
-	l     term
-	recv  bool
 	to    *StateDecl // the one state the handler's gotos go to, if any
 	split bool       // an obligation per invariant, to find the ones a loop doesn't keep
 }
@@ -417,7 +439,7 @@ type keep struct {
 // keptAt is each of the step's invariants in st, a state mid-handler, read as if the machine were already in the state
 // it leaves to: a Start entry's loop can't break what holds only once it leaves.
 func (x *exec) keptAt(st *sstate) []term {
-	g, out := x.stored(st, x.kept.l, x.kept.recv), make([]term, len(x.kept.invs))
+	g, out := x.stored(st), make([]term, len(x.kept.invs))
 	if to := x.kept.to; to != nil {
 		g.st[x.self] = store(g.st[x.self], x.this, con("s", x.self.Name, to.Name))
 	}
@@ -1834,7 +1856,7 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 		case e.StateOf.Spec:
 			return eq(st.g.spec[e.StateOf], con("s", e.StateOf.Name, e.State.Name))
 		default:
-			return x.v.folded(and(x.v.kindIs(v, e.StateOf), eq(sel(st.g.st[e.StateOf], v), con("s", e.StateOf.Name, e.State.Name))))
+			return x.v.folded(and(x.v.kindIs(v, e.StateOf), eq(sel(st.statesAt(e.StateOf), v), con("s", e.StateOf.Name, e.State.Name))))
 		}
 	case *TargetsExpr:
 		return eq(targetOf(x.expr(st, e.X)), x.expr(st, e.Target))
@@ -1843,7 +1865,7 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 		if e.Sent {
 			return sel(st.g.sent, l)
 		}
-		return and(sel(st.g.sent, l), not(sel(st.g.recv, l)))
+		return inFlight(st.g, l)
 	case *StartedExpr:
 		return x.v.started(st.g, x.expr(st, e.X))
 	}
@@ -1858,7 +1880,7 @@ func (x *exec) field(st *sstate, e *FieldExpr) term {
 		if e.Machine.Spec {
 			panic(unsupported(e.Pos, "a spec's variables through a reference"))
 		}
-		return sel(st.g.fields[e.Machine][e.Name], x.expr(st, e.X))
+		return sel(st.fieldsAt(e.Machine, e.Name), x.expr(st, e.X))
 	case e.Event != "":
 		p := x.v.s.payload(e.Event)
 		i := slices.Index(p.names, e.Name)
@@ -2570,10 +2592,11 @@ func (x *exec) anything(st *sstate) *sstate {
 	return out
 }
 
-// network says n's network is sane and keeps everything sent when the handler began.
+// network says n's network is sane and keeps everything sent when the handler began, so also the event taken. The received
+// ones are from then too: with that event among them cvc5 loses proofs.
 func (x *exec) network(n *sstate) term {
 	a := boundVar("a")
-	return and(x.v.sanity(n.g.sent, n.g.count, n.g.recv), forall(a, sortLabel, implies(sel(x.preSent, a), sel(n.g.sent, a))))
+	return and(x.v.sanity(n.g.sent, n.g.count, x.pre.recv), forall(a, sortLabel, implies(sel(x.pre.sent, a), sel(n.g.sent, a))))
 }
 
 // keepNetwork assumes n's network stays sane after code that changed it as mod says.
@@ -2870,10 +2893,10 @@ func (x *exec) guards(st *sstate, e *QuantExpr, b Param, t term) []term {
 	default:
 	}
 	if e.New {
-		if x.preSent == nil {
+		if x.pre == nil {
 			panic(unsupported(e.Pos, "forall new outside a handler"))
 		}
-		out = append(out, sel(st.g.sent, t), not(sel(x.preSent, t)))
+		out = append(out, sel(st.g.sent, t), not(sel(x.pre.sent, t)))
 	}
 	return out
 }

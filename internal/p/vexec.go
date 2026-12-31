@@ -302,6 +302,16 @@ func (x *exec) index(st *sstate, i, n term, pos Pos) term {
 	return i
 }
 
+// ended assumes that a step's run reaches its end post: a loop's head is where it ends. Of a step that inlining.cut is set
+// for, it returns that instead, as an assert may fail before the assume.
+func (q *query) ended(post *sstate, cut bool) term {
+	if cut {
+		return post.pc
+	}
+	q.assume(post.pc)
+	return smtTrue
+}
+
 // nested runs another machine's or state's handler inside x's: same query and call bookkeeping, its own paths.
 func (x *exec) nested(self *MachineDecl, state *StateDecl, entering map[*StateDecl]bool) *exec {
 	return &exec{v: x.v, q: x.q, logical: x.logical, self: self, state: state, pre: x.pre,
@@ -313,6 +323,7 @@ type inlining struct {
 	calling  map[*FunDecl]int // functions being inlined, and how deep: calling one again is recursion
 	recursed int              // recursive calls inlined, bounding a call tree's growth
 	copies   int              // how many times the loops being encoded encode their bodies, multiplied
+	cut      bool             // a search's handler has an assume, which ends its run where it doesn't hold
 }
 
 func (x *exec) inlining() *inlining {
@@ -706,7 +717,12 @@ func (x *exec) stmt1(st *sstate, s Stmt) (fall *sstate, exits []exit) {
 	case *AssertStmt:
 		x.assert(st, s)
 	case *AssumeStmt:
-		x.q.assume(implies(st.pc, x.expr(st, s.Cond)))
+		c := x.expr(st, s.Cond)
+		if x.q.seeking { // the run ends here, maybe after an assert that failed
+			st.pc, x.inlining().cut = x.q.define("Bool", "assumed", and(st.pc, c)), true
+		} else {
+			x.q.assume(implies(st.pc, c))
+		}
 	case *SendStmt:
 		x.send(st, s)
 	case *GotoStmt:

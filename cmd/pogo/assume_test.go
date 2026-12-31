@@ -14,8 +14,11 @@ func TestVerifyAssume(t *testing.T) {
 	vs := []variant{
 		{"a failure before it, proof", body, "assert x == 1; assume false;", proof, 1, "not verified"},
 		{"a failure before it, explored", body, "assert x == 1; assume false;", explored, 1, breaks},
+		{"a failure before it, solved", body, "assert x == 1; assume false;", solved, 1, breaks},
+		{"a failure before it in one branch, solved", body, "if ($) { assert x == 1; } assume x == 1;", solved, 1, breaks},
 		{"in a spec's start", spec, "assume false;", explored, 1, "search checked nothing"},
 		{"in a spec's start, failing before it", spec, "assert false; assume false;", explored, 1, breaks},
+		{"in a spec's start, failing before it, solved", spec, "assert false; assume false;", solved, 1, breaks},
 		{"in check", body, "assume x == 1;", []string{"check"}, 1, "assumption failed"},
 	}
 	for _, c := range []struct {
@@ -34,7 +37,8 @@ func TestVerifyAssume(t *testing.T) {
 		{"in a spec, not for this one", "announce eTell, 2; assert false;", false},
 	} {
 		if c.holds {
-			vs = append(vs, variant{c.name + ", explored", body, c.code, explored, 1, checked})
+			vs = append(vs, variant{c.name + ", explored", body, c.code, explored, 1, checked},
+				variant{c.name + ", solved", body, c.code, solved, 1, "no counterexample for "})
 			continue
 		}
 		vs = append(vs, variant{c.name + ", proof", body, c.code, proof, 1, "not verified"},

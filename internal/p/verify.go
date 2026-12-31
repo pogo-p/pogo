@@ -1208,7 +1208,7 @@ func (v *verifier) initial(c vcmd) *query {
 	}
 	at, what := v.initsAt()
 	q.consistent(what+" don't contradict each other", at)
-	g, _ = v.startSpecs(q, g)
+	g, _, _ = v.startSpecs(q, g)
 	if c.dflt {
 		q.oblige(v.sanity(g.sent, g.count, g.recv), "P's label bookkeeping", Pos{}, nil)
 		v.obligeAll(q, g, c.premises, Pos{})
@@ -1286,6 +1286,7 @@ type handler struct {
 // invariants say, and the labels it may have sent, and of them the gotos.
 type took struct {
 	post         *globals
+	ends         term // query.ended's
 	at           Pos
 	looped       bool
 	sends, gotos []term
@@ -1367,12 +1368,9 @@ func (v *verifier) commit(q *query, x *exec, fall *sstate, at Pos, pn int) took 
 	ends = append(ends, x.ended()...)
 	v.runDeeper(q) // before the assumption that the handler ends, which says nothing about these
 	post := x.merge(ends)
-	if post != nil {
-		q.assume(post.pc) // the handler ends on some path: a loop's head is where it ends
-	}
 	t := took{at: at, looped: x.looped, sends: x.sends, gotos: x.gotos, picks: slices.Clip(q.picks[pn:])}
 	if post != nil {
-		t.post = x.stored(post)
+		t.post, t.ends = x.stored(post), q.ended(post, x.inlining().cut)
 	}
 	return t
 }

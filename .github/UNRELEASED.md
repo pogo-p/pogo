@@ -11,6 +11,7 @@ such as an install script, has none.
 ## Bug fixes
 
 - `pogo verify`: more proofs about maps inside tuples, that ended as unknown.
+- `pogo verify`: the search with the solver finds an assert that fails before an `assume` that doesn't hold in the same step.
 
 ## Docs
 

@@ -183,6 +183,7 @@ type unrolling struct {
 	gs          []*globals // the state after each step
 	unstarted   *globals   // the one before the specs' start entries, if any has one
 	startLooped bool       // those ran a loop as its invariants say
+	started     term       // where they end, if that isn't assumed (query.ended)
 	choices     []term     // which handler each step runs
 	labels      []term     // the label it takes
 	hs          []choice
@@ -305,14 +306,21 @@ func (v *verifier) unroll(kinds []*MachineDecl, depth int, invs []*Invariant) *u
 	u := &unrolling{v: w, q: searchQuery(len(kinds)), kinds: kinds}
 	g := w.initialWorld(u)
 	var asserts []target
+	ends := smtTrue
 	if len(w.starting()) > 0 {
 		u.unstarted = g
-		g, asserts = w.startSpecs(u.q, g)
+		if g, asserts, ends = w.startSpecs(u.q, g); ends != smtTrue {
+			u.started = ends
+		}
 		u.q.obs, u.startLooped = nil, u.q.looped
 	}
 	for i := 0; ; i++ {
 		u.gs = append(u.gs, g)
-		u.targets = append(u.targets, append(u.targetsAt(g, invs), asserts...))
+		broken := u.targetsAt(g, invs)
+		for j := range broken {
+			broken[j].viol = and(ends, broken[j].viol)
+		}
+		u.targets = append(u.targets, append(broken, asserts...))
 		u.marks = append(u.marks, u.q.mark())
 		if i == depth {
 			return u
@@ -320,7 +328,8 @@ func (v *verifier) unroll(kinds []*MachineDecl, depth int, invs []*Invariant) *u
 		for _, a := range asserts { // a run that fails an assertion stops there, so deeper traces don't
 			u.q.assume(not(a.viol))
 		}
-		g, asserts = w.transition(u, g)
+		u.q.assume(ends) // only now: an assertion may fail in a step that an assume ends
+		g, asserts, ends = w.transition(u, g)
 	}
 }
 
@@ -458,7 +467,11 @@ func (v *verifier) fitKeys(ctx context.Context, bin string, timeout time.Duratio
 // conditions either way.
 func (w world) initial(ctx context.Context, bin string, timeout time.Duration) (smt.Result, error) {
 	w.unstepped = true
-	s, res, err := w.once(ctx, bin, timeout, true)
+	var asserts []string
+	if w.u.started != nil {
+		asserts = []string{w.u.q.assert(w.u.started, Pos{})}
+	}
+	s, res, err := w.once(ctx, bin, timeout, true, asserts...)
 	if s != nil {
 		_ = s.Close()
 	}
@@ -694,9 +707,9 @@ func held(t *ty) *ty {
 	return keyOf(t)
 }
 
-// transition adds one step from pre: some machine takes an enabled label. It returns the state after and the step's
-// assertions as targets.
-func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target) {
+// transition adds one step from pre: some machine takes an enabled label. It returns the state after, the step's
+// assertions as targets, and where its handlers end (query.ended).
+func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, term) {
 	q := u.q
 	l := q.fresh(sortLabel, "label")
 	c := q.fresh(sortInt, "step")
@@ -711,6 +724,7 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target) {
 	var picks [][]pick
 	gotos := make([][]term, len(u.kinds))
 	var asserts []target
+	ends := smtTrue
 	i := 0
 	for j, m := range u.kinds {
 		r := mref(j)
@@ -743,7 +757,7 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target) {
 			hn, on := len(q.hyps), len(q.obs)
 			var t took
 			if h.wait == nil && ev != "" && s.on(ev).Kind == Ignore {
-				t.post = pre.clone()
+				t.post, t.ends = pre.clone(), smtTrue
 				t.post.recv = store(pre.recv, l, smtTrue)
 			} else {
 				t = v.take(q, pre, h, l, r, nil, false)
@@ -766,6 +780,7 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target) {
 				q.assume(not(chosen))
 				continue
 			}
+			ends = and(ends, implies(chosen, t.ends))
 			var guard term
 			switch {
 			case h.wait != nil:
@@ -822,7 +837,7 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target) {
 	// Each step's labels count from where the last step's could have reached, so labels of different steps have
 	// different concrete counts.
 	next.count = plus(pre.count, len(sent))
-	return next, asserts
+	return next, asserts, q.define("Bool", "ends", ends)
 }
 
 // stuckStep is a step a command couldn't prove invariants invs after.
@@ -981,7 +996,13 @@ func (v *verifier) search(ctx context.Context, bin string, invs []*Invariant, st
 			in := &searching{n: n, targets: w.u.targetKeys(never)}
 			solve := func(ctx context.Context) (result, error) {
 				if x.states == 0 { // not known to have an initial state: without one, no trace means nothing
-					if res, err := w.initial(ctx, bin, o.SearchTimeout); err != nil || res == smt.Unsat {
+					res, err := w.initial(ctx, bin, o.SearchTimeout)
+					if err == nil && res == smt.Unsat && w.u.started != nil { // an assert may fail before the assume: no step follows
+						u := *w.u
+						u.targets, u.marks = u.targets[:1], u.marks[:1]
+						none.found, _, _, err = world{u: &u, prelude: w.prelude, where: w.where}.solve(ctx, bin, o)
+					}
+					if err != nil || res == smt.Unsat {
 						return none, err
 					}
 				}

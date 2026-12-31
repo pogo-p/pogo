@@ -1,11 +1,11 @@
 # Releasing pogo
 
-Nothing here starts by itself: every workflow is run by hand. `publish.sh` and `changelog.sh` are in the maintainer's own repository, from
-which each merged pull request comes here as one commit. [UNRELEASED.md](UNRELEASED.md) lists what changed since the last release. A
-release is three steps, X.Y.Z being its version:
+Nothing here starts by itself: every workflow is run by hand. Pull requests are merged in the maintainer's own copy of this repository,
+which has the same commits, and each is one commit. `pogo-publish.sh` and `pogo-changelog.sh` are the maintainer's too.
+[UNRELEASED.md](UNRELEASED.md) lists what changed since the last release. A release is three steps, X.Y.Z being its version:
 
-1. `scripts/publish.sh origin/main X.Y.Z --push` puts the commits that GitHub lacks there, one for one, and the tag `vX.Y.Z` on the last.
-   Nothing is released yet. Without X.Y.Z it puts them there between releases.
+1. `pogo-publish.sh X.Y.Z --push` pushes the commits that GitHub lacks, and the tag `vX.Y.Z` on the last. Nothing is released yet.
+   Without X.Y.Z it pushes them between releases.
    GitHub then scans the code for about three minutes: read any [new alert](https://github.com/pogo-p/pogo/security/code-scanning)
    before step 3.
 2. `gh workflow run release.yml -R pogo-p/pogo --ref vX.Y.Z` runs the tests and builds everything. The tag matters: on `main` it is a
@@ -20,14 +20,14 @@ release is three steps, X.Y.Z being its version:
 - [ ] `mise run test` and `mise run lint` pass. After changes to the core, `mise run compare-verify -r vLAST` shows no other verdict, and
       no rise in memory without a reason
 - [ ] `mise run test-functional -- -long` passes: every case of pogo-testcases, about half an hour on 8 cores. No workflow runs them
-- [ ] `scripts/changelog.sh X.Y.Z` moves the lines of UNRELEASED.md into `CHANGELOG.md`, under `## X.Y.Z`. Read that section through: it
+- [ ] `pogo-changelog.sh X.Y.Z` moves the lines of UNRELEASED.md into `CHANGELOG.md`, under `## X.Y.Z`. Read that section through: it
       becomes the release notes
 - [ ] `docs/install.md` names the new version, in its `docker run` line too
 - [ ] The actions in `.github/workflows` are at their latest releases, each pinned by its SHA with the version beside it
 - [ ] The image works: `podman build -t pogo .`, then in it `pogo version`, `check` on `testdata/pogo/tutorial/1_ClientServer` and
       `verify` on `testdata/pogo/tutorial/2_TwoPhaseCommitVerification/Single`
-- [ ] A dry run: `POGO_PUBLISH_DIR=/tmp/pogo-publish-dry scripts/publish.sh origin/main X.Y.Z`. In that folder,
-      `go generate ./internal/smt && go test -timeout 60m ./...` passes, and no file or commit message names a private path, host or service
+- [ ] A dry run: `pogo-publish.sh X.Y.Z` finds no private file or name, and lists the commits that would go to GitHub. In a fresh clone of
+      the last one, `go generate ./internal/smt && go test -timeout 60m ./...` passes
 - [ ] After a change to the workflows, a rehearsal: `gh workflow run release.yml -R pogo-p/pogo`
 
 ## After
@@ -37,7 +37,6 @@ release is three steps, X.Y.Z being its version:
 - [ ] The commands in [docs/install.md](../docs/install.md) that check a download and the image pass
 - [ ] `docker run --rm ghcr.io/pogo-p/pogo:X.Y.Z version` works on amd64 and on arm64
 - [ ] The README's install lines work on Linux, on a Mac and in Windows PowerShell, and `pogo version` says that cvc5 is `bundled`
-- [ ] The source has the tag too: `git tag -a vX.Y.Z <commit> -m "pogo X.Y.Z" && git push origin vX.Y.Z`
 
 ## When something goes wrong
 

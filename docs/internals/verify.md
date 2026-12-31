@@ -306,7 +306,8 @@ that passes, `m1 != m2 && ok(m1) && ok(m2)` n² times.
 ## Initial states
 
 Every machine in its start state with the goto into it in flight, nothing received, the
-`init-condition`s holding, and variables arbitrary otherwise. The search starts from states whose sets and maps hold
+`init-condition`s holding, and variables arbitrary otherwise. From there each spec's start entry runs, as in P before any
+machine: what it does is checked, and the goals are checked after it. The search starts from states whose sets and maps hold
 up to a bound of keys. The solver seldom finds models of init conditions quantified over ints and other unbounded
 sorts, so the explicit search enumerates states without them. It checks each state against them, and where a state
 breaks one, it adds that condition's instances at the keys where it breaks, which exclude the state. Every initial

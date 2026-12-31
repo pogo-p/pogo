@@ -106,6 +106,7 @@ type query struct {
 	world   string          // a finite world's machines: what it spells out grows with them, so a term past the bounds is no bug
 	recast  bool            // it takes a machine as one of another kind somewhere
 	seeking bool            // a search's: it looks for runs failing an assert, so asserts aren't assumed past them
+	looped  bool            // some loop, or entries of a spec going round, may end anyhow
 	loops   []loopAt        // the loops without invariants of their own, in encoding order
 	writes  map[term][]term // the keys each array constant defined in it was stored at, for splitting goals
 	consts  constants       // what near looks up, made once the encoding is done
@@ -1010,6 +1011,7 @@ func (x *exec) specEnter(st *sstate, target *StateDecl, arg term, pos Pos) *ssta
 		return st
 	}
 	if x.entering[target] { // entries going round: the spec may end anyhow
+		x.q.looped = true
 		out := st.clone(st.pc)
 		out.g.spec[x.self] = x.q.fresh(sym("S", x.self.Name), "state")
 		for _, v := range slices.Sorted(maps.Keys(out.g.svars[x.self])) {
@@ -1294,7 +1296,7 @@ func (x *exec) returned(f *FunDecl, fall *sstate, exits []exit, pos Pos) (*sstat
 
 // havoc is st with everything that code modifying mod may change arbitrary.
 func (x *exec) havoc(st *sstate, mod modified) *sstate {
-	x.looped = true
+	x.looped, x.q.looped = true, true
 	head := st.clone(st.pc)
 	fresh := func(t *ty, sort, hint string) term { // a value a program can hold: a seq well formed, a machine kinded
 		v := x.q.fresh(sort, hint)

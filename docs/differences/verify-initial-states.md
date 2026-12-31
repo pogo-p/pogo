@@ -15,3 +15,17 @@ there.)
 
 For this reason three of P's tutorials don't verify under pogo ([tutorial-verdicts](tutorial-verdicts.md)). pogo also
 checks that the assumptions themselves can hold ([verify-contradictions](verify-contradictions.md)).
+
+An `init-condition` says what holds before anything runs. The `entry` of each spec's start state runs next, before any
+machine, and pogo checks the goals after it:
+
+```p
+spec Total observes eAdd {
+    var sum: int;
+    start state Init { entry { sum = 5; } }
+}
+init-condition Total.sum == 0;
+invariant five: Total.sum == 5;
+```
+
+Here `five` holds, and an invariant `Total.sum == 0` doesn't.

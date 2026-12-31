@@ -357,9 +357,13 @@ func (r *run) startMonitor(mon *machine) {
 			r.bug = failure(mon, rec)
 		}
 	}()
-	mon.park = idle
-	mon.leaveFor(mon.decl.Start, Null, nil)
-	mon.goOn()
+	mon.enterStart()
+}
+
+func (m *machine) enterStart() {
+	m.park = idle
+	m.leaveFor(m.decl.Start, Null, nil)
+	m.goOn()
 }
 
 // quiescent checks what must hold when nothing can move: no machine stuck in receive, no monitor left hot.

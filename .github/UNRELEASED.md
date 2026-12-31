@@ -45,6 +45,8 @@ such as an install script, has none.
 - `pogo verify`: a `K` or a tuple passed to a pure function that takes `any` no longer makes every check of the step unknown.
 - `pogo verify`: checks what a `print` shows: a division by zero, an index out of range or a cast that fails there could be in a program
   called "verified".
+- `pogo verify`: runs the `entry` of each spec's start state, as P does before any machine. It was left out, so a failing `assert` in it was
+  not found, and rules about what it sets could be proved though wrong, or fail though right.
 - `pogo verify`: no longer warns that "the proof covers no run from P's start" for an init condition on a variable that the handler of an
   event raised in the start entry sets.
 - `pogo verify`: no longer proves a wrong rule in the middle of a handler, such as `x = 1; assert forall (m: M) :: m.x == 0;`. An `assert`, an

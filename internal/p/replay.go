@@ -1,6 +1,7 @@
 package p
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -295,7 +296,8 @@ func (rp *replaying) term(t *ty, a Value, pos Pos) (term, bool) {
 // replay re-runs a trace in the interpreter: steps run handlers hs with labels, from and to the model's states raws,
 // in a world of kinds. It returns the run, in the last state, when every state matches the model's; else what
 // doesn't, or why it can't run, with the run too when the program fails in the last step.
-func (u *unrolling) replay(s *smt.Solver, kinds []*MachineDecl, hs []int, labels []smt.Sexp, raws []*rawState) (*run, string, error) {
+func (u *unrolling) replay(s *smt.Solver, kinds []*MachineDecl, hs []int, labels []smt.Sexp, unstarted *rawState,
+	raws []*rawState) (*run, string, error) {
 	p := u.v.s.printer(kinds, 1) // as the interpreter numbers them
 	made, err := u.made(s, hs, p)
 	if err != nil {
@@ -314,11 +316,24 @@ func (u *unrolling) replay(s *smt.Solver, kinds []*MachineDecl, hs []int, labels
 	for _, sp := range u.v.s.specs() {
 		r.monitor(sp)
 	}
-	model := raws[0].model(p, kinds)
+	model := cmp.Or(unstarted, raws[0]).model(p, kinds)
 	if why := model.load(r); why != "" {
 		return nil, why, nil
 	}
 	rp.sent, rp.flying, rp.pending = model.sent, model.flying, model.pending
+	if unstarted != nil {
+		_, bug, why := r.startSpecs()
+		if bug != nil {
+			return r, rp.stops(bug), nil
+		}
+		if why != "" {
+			return nil, why, nil
+		}
+		model = raws[0].model(p, kinds)
+		if why := model.differs(r, rp); why != "" {
+			return nil, "after the specs' start entries: " + why, nil
+		}
+	}
 	for i, lab := range labels {
 		rp.count = model.count // a step's labels count from the state before; the next state's count is further on
 		h := u.hs[hs[i]]
@@ -368,19 +383,21 @@ func (u *unrolling) made(s *smt.Solver, hs []int, p printer) ([][]made, error) {
 	return out, nil
 }
 
+// stops notes that the program fails with bug.
+func (rp *replaying) stops(bug *bugError) (why string) {
+	rp.fault = bug.msg
+	return "the interpreter stops: " + bug.msg
+}
+
 // step runs h on m for label lab, taking the message or goto from the network and adding what it sends: what goes
 // wrong, if anything.
 func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 	defer func() {
-		switch rec := recover().(type) {
-		case nil:
-		case replayStop, proofOnly:
-			why = fmt.Sprint(rec)
-		case *bugError:
-			why, rp.fault = "the interpreter stops: "+rec.msg, rec.msg
-		default:
-			panic(rec)
+		bug, cant := thrown(recover())
+		if bug != nil {
+			cant = rp.stops(bug)
 		}
+		why = cmp.Or(cant, why)
 	}()
 	if m.state != h.s {
 		return fmt.Sprintf("the machine is in %s", m.state.Name)

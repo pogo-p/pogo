@@ -1164,6 +1164,7 @@ func (v *verifier) initial(c vcmd) *query {
 	}
 	at, what := v.initsAt()
 	q.consistent(what+" don't contradict each other", at)
+	g, _ = v.startSpecs(q, g)
 	if c.dflt {
 		q.oblige(v.sanity(g.sent, g.count, g.recv), "P's label bookkeeping", Pos{}, nil)
 		v.obligeAll(q, g, c.premises, Pos{})

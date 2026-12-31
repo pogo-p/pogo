@@ -307,7 +307,15 @@ func (v *verifier) explore(ctx context.Context, bin string, w world, invs []*Inv
 				x.unchecked, skip = cmp.Or(x.unchecked, "the model's values of pure functions without a body: "+why), true
 			}
 		}
-		if !skip { // skipped: no P state, nothing to search from it
+		if !skip {
+			c, why := x.startSpecs()
+			if c != nil && !x.reported[c.key()] {
+				x.reported[c.key()] = true
+				out = append(out, *c)
+			}
+			x.unchecked, skip = cmp.Or(x.unchecked, why), c != nil || why != ""
+		}
+		if !skip { // skipped: no P state, or none runs from it
 			found, stop := x.bfs(ctx, &open)
 			out = append(out, found...)
 			if len(x.rp.pures) > 0 && x.unchecked == "" { // other values of a pure without a body go unsearched
@@ -373,11 +381,11 @@ func (v *verifier) openPures() []string {
 // model holds a value no P value is (an infinite set or map).
 func (x *explorer) start(s *smt.Solver, u *unrolling) (pin term, skip bool, err error) {
 	p := x.v.s.printer(x.kinds, 1)
-	raw, err := u.rawState(s, 0, x.kinds)
+	raw, err := u.rawState(s, u.gs[0], x.kinds)
 	if err != nil {
 		return nil, false, err
 	}
-	terms, _ := u.stateTerms(0, slices.Concat(x.kinds, x.v.s.specs()))
+	terms, _ := u.gs[0].stateTerms(slices.Concat(x.kinds, x.v.s.specs()))
 	var same []term
 	k := 0
 	for _, vals := range raw.vals {
@@ -446,6 +454,28 @@ func (x *explorer) start(s *smt.Solver, u *unrolling) (pin term, skip bool, err 
 		x.ws[i] = w
 	}
 	return pin, false, nil
+}
+
+// startSpecs runs the specs' start entries from the initial state loaded: the counterexample of one that fails, or why one
+// can't be run.
+func (x *explorer) startSpecs() (*Counterexample, string) {
+	if len(x.v.starting()) == 0 {
+		return nil, ""
+	}
+	before := Step{State: x.lines(nil)}
+	mon, bug, why := x.r.startSpecs()
+	if bug == nil {
+		return nil, why
+	}
+	f := bug.failing()
+	x.b.broken(f)
+	return &Counterexample{What: f.what, At: f.at, Machines: len(x.kinds), Replayed: true, Broken: true, Explicit: true,
+		Steps: []Step{before, startsBy(mon.decl)}}, ""
+}
+
+// failing is the verifier's obligation that b breaks.
+func (b *bugError) failing() failing {
+	return failing{b.pos, cmp.Or(b.what, "runtime error: "+strings.TrimPrefix(b.msg, b.pos.String()+": "))}
 }
 
 // testParams are the test params' values in s's model, with the terms read and their raw values; params no query
@@ -564,10 +594,9 @@ func holdsConst(v smt.Sexp) bool {
 	return slices.ContainsFunc(v.List, holdsConst)
 }
 
-// stateTerms are the terms for state i's machines and specs: each one's state, then its variables, whose names are
-// per machine or spec.
-func (u *unrolling) stateTerms(i int, decls []*MachineDecl) (terms []term, names [][]string) {
-	g := u.gs[i]
+// stateTerms are the terms for g's machines and specs: each one's state, then its variables, whose names are per machine
+// or spec.
+func (g *globals) stateTerms(decls []*MachineDecl) (terms []term, names [][]string) {
 	for n, m := range decls {
 		st, vars, at := g.spec[m], g.svars[m], func(t term) term { return t }
 		if !m.Spec {
@@ -920,8 +949,8 @@ func (x *explorer) take(a action) (next bool, why string) {
 		switch rec := recover().(type) {
 		case nil:
 		case *bugError: // the run ends: no next state
-			what := cmp.Or(unhandled, rec.what, "runtime error: "+strings.TrimPrefix(rec.msg, rec.pos.String()+": "))
-			x.failure, next = &failing{rec.pos, what}, false
+			f := rec.failing()
+			x.failure, next = &failing{f.at, cmp.Or(unhandled, f.what)}, false
 		case replayStop:
 			why = string(rec)
 		case proofOnly:

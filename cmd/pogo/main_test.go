@@ -1358,6 +1358,75 @@ Proof P { prove l; }
 	}
 }
 
+// TestVerifySpecStarts: P runs each spec's start entry before any machine, so verify checks it, and the invariants after it, and
+// goes on from there, in the proof and in both searches.
+func TestVerifySpecStarts(t *testing.T) {
+	const entry, inv = "v = 5;", "invariant z: P.v == 5"
+	proof, all := vset("strategy=proof", "timeout=5s"), []string{"check", "-x"}
+	small := []string{"strategy=search", "machines=1", "depth=2"}
+	solver, explicit := vset(append(small, "explore=0")...), vset(small...)
+	// wrong is refused where says tells, with a trace by each search that breaks what.
+	wrong := func(name, old, with, says, what string) []variant {
+		return []variant{{name, old, with, proof, 1, says},
+			{name + ", the solver's trace", old, with, solver, 1, what},
+			{name + ", explored", old, with, explicit, 1, "explored: the interpreter takes these steps"}}
+	}
+	fails := func(name, old, with, what string) []variant {
+		return append(wrong(name, old, with, "initial states: "+what, "replayed: the interpreter runs these steps to the same states, and the last one fails"),
+			variant{name + ", run", old, with, all, 1, "BUG"})
+	}
+	right := func(name, old, with string) []variant {
+		return []variant{{name, old, with, proof, 0, "\nverified: "}, {name + ", run", old, with, all, 0, "proven"}}
+	}
+	runVariants(t, `
+event eX;
+event eY: int;
+spec P observes eX {
+  var v: int; var q: seq[int];
+  start state O { entry { v = 5; } on eX do { assert v == 5; } on eY do (n: int) { v = n; } }
+  state R { entry (n: int) { v = n; } on eX do { assert v == 5; } }
+  fun up(n: int) { if (n > 0) { v = v + 1; up(n - 1); } }
+}
+spec Q observes eX { var w: int; start state O { on eX do { assert w == 0; } exit { w = 1; } } }
+machine M { start state S { entry { announce eX; } ignore eX, eY; } }
+init-condition P.v == 0 && P.q == default(seq[int]) && Q.w == 0;
+invariant z: P.v == 5 && Q.w == 0;
+Proof { prove z; prove default using z; }
+test tc [main=M]: assert P, Q in { M };
+`, slices.Concat(
+		right("sets", entry, entry),
+		right("goes on", entry, "goto R, 5;"),
+		right("raises", entry, "raise eY, 5;"),
+		right("loops", entry, "while (v < 5) { v = v + 1; }"),
+		right("calls itself", entry, "up(5);"),
+		right("asserts", entry, "assert v == 0; v = 5; assert v == 5;"),
+		right("starts as it says", entry, "assert sizeof(q) == 0; q += (0, 5); v = q[0];"),
+		fails("asserts wrongly", entry, "v = 5; assert v == 0;", "assertion"),
+		fails("asserts wrongly further on", entry, "goto R, 5; } exit { assert false;", "assertion"),
+		fails("fails", entry, "v = q[0];", "the index is in range"),
+		fails("divides by zero", entry, "v = 5 / v;", "the divisor isn't zero"),
+		wrong("goes round", entry, "v = v + 1; if (v < 4) { goto O; }", "initial states: invariant z", "invariant z breaks after 0 steps"),
+		wrong("breaks an invariant", inv, "invariant z: P.v == 0", "initial states: invariant z",
+			"replayed: the interpreter runs these steps to the same states, and the invariant fails in the last"),
+		wrong("breaks an invariant further on", entry, "goto R, 6;", "initial states: invariant z",
+			"replayed: the interpreter runs these steps to the same states, and the invariant fails in the last"),
+		wrong("loops on", entry, "while (v < 60) { v = v + 1; }", "initial states: invariant z", "invariant z breaks after 0 steps"),
+	))
+	runVariants(t, `
+event eX;
+spec P observes eX { var v: int; start state O { entry { v = 5; } on eX do { assert v == 0; } } }
+machine M { start state S { entry { announce eX; } ignore eX; } }
+init-condition P.v == 0;
+Proof { prove default; }
+test tc [main=M]: assert P in { M };
+`, []variant{
+		{"a later step fails", "", "", proof, 1, "M.S entry: assertion"},
+		{"a later step fails, the solver's trace", "", "", solver, 1, "replayed: the interpreter runs these steps to the same states, and the last one fails"},
+		{"a later step fails, explored", "", "", explicit, 1, "explored: the interpreter takes these steps, and the last one fails"},
+		{"a later step fails, run", "", "", all, 1, "assertion failed"},
+	})
+}
+
 // TestVerifyPrintFails: a print whose value can't be computed fails the run, so it fails the proof.
 func TestVerifyPrintFails(t *testing.T) {
 	proof, all := vset("strategy=proof", "timeout=1s"), []string{"check", "-x"}

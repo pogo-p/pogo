@@ -149,6 +149,7 @@ type target struct {
 	at        Pos
 	viol      term // holds in a state where it is broken
 	witnesses []witness
+	spec      *MachineDecl // the one whose start entry it is in
 }
 
 func (t target) key() string { return Counterexample{What: t.what, At: t.at}.key() }
@@ -169,24 +170,26 @@ type choice struct {
 // unrolling is a program unrolled from its initial states in a finite world: of the given kinds, or with kinds nil,
 // any.
 type unrolling struct {
-	v          *verifier
-	q          *query
-	kinds      []*MachineDecl
-	plain      bool       // solved without model-based instantiation, after cvc5 rejected a query with it
-	named      bool       // explored without symmetry, after a value that no table has was read
-	relaxed    bool       // its initial states skip the quantified init conditions, for refine to add instances of
-	quantified []int      // relaxed, the init conditions skipped
-	keys       []keyConst // the initial state's key constants, which instances of the init conditions may take
-	gs         []*globals // the state after each step
-	choices    []term     // which handler each step runs
-	labels     []term     // the label it takes
-	hs         []choice
-	targets    [][]target // per depth
-	marks      []mark     // per depth: q's declarations, definitions and assumptions so far, and its size
-	sent       []term     // every label sent so far, on whichever path: what each step can take
-	gotos      [][]term   // of them, the gotos into each machine
-	picks      [][][]pick // per step and handler, what the solver chose in it
-	induction  bool       // its first state is any where the invariants hold, not an initial one
+	v           *verifier
+	q           *query
+	kinds       []*MachineDecl
+	plain       bool       // solved without model-based instantiation, after cvc5 rejected a query with it
+	named       bool       // explored without symmetry, after a value that no table has was read
+	relaxed     bool       // its initial states skip the quantified init conditions, for refine to add instances of
+	quantified  []int      // relaxed, the init conditions skipped
+	keys        []keyConst // the initial state's key constants, which instances of the init conditions may take
+	gs          []*globals // the state after each step
+	unstarted   *globals   // the one before the specs' start entries, if any has one
+	startLooped bool       // those ran a loop as its invariants say
+	choices     []term     // which handler each step runs
+	labels      []term     // the label it takes
+	hs          []choice
+	targets     [][]target // per depth
+	marks       []mark     // per depth: q's declarations, definitions and assumptions so far, and its size
+	sent        []term     // every label sent so far, on whichever path: what each step can take
+	gotos       [][]term   // of them, the gotos into each machine
+	picks       [][][]pick // per step and handler, what the solver chose in it
+	induction   bool       // its first state is any where the invariants hold, not an initial one
 }
 
 type mark struct{ decls, defs, hyps, size int }
@@ -300,6 +303,11 @@ func (v *verifier) unroll(kinds []*MachineDecl, depth int, invs []*Invariant) *u
 	u := &unrolling{v: w, q: searchQuery(len(kinds)), kinds: kinds}
 	g := w.initialWorld(u)
 	var asserts []target
+	if len(w.starting()) > 0 {
+		u.unstarted = g
+		g, asserts = w.startSpecs(u.q, g)
+		u.q.obs, u.startLooped = nil, u.q.looped
+	}
 	for i := 0; ; i++ {
 		u.gs = append(u.gs, g)
 		u.targets = append(u.targets, append(u.targetsAt(g, invs), asserts...))
@@ -1382,7 +1390,7 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 	p := u.v.s.printer(kinds, 0)
 	hs := make([]int, d)
 	labels := make([]smt.Sexp, d)
-	abstract := false
+	abstract := u.startLooped
 	for i := range d {
 		hs[i], _ = strconv.Atoi(vals[len(open)+2*i].String())
 		labels[i] = vals[len(open)+2*i+1]
@@ -1393,7 +1401,7 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 	prev := map[string]string{}
 	var prevSent map[string]string
 	for i := range raws {
-		if raws[i], err = u.rawState(s, i, kinds); err != nil {
+		if raws[i], err = u.rawState(s, u.gs[i], kinds); err != nil {
 			return nil, err
 		}
 		lines, sent, flying := raws[i].lines(p)
@@ -1427,10 +1435,16 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 		prevSent = sent
 		steps = append(steps, st)
 	}
+	var unstarted *rawState
+	if u.unstarted != nil {
+		if unstarted, err = u.rawState(s, u.unstarted, kinds); err != nil {
+			return nil, err
+		}
+	}
 	unplayed := "a step runs a loop as its invariants say"
 	var played *run
 	if !abstract {
-		if played, unplayed, err = u.replay(s, kinds, hs, labels, raws); err != nil {
+		if played, unplayed, err = u.replay(s, kinds, hs, labels, unstarted, raws); err != nil {
 			return nil, err
 		}
 	}
@@ -1445,6 +1459,14 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 		}
 		c := Counterexample{What: t.what, At: t.at, Machines: n, Steps: steps, Abstract: abstract, Replayed: unplayed == "",
 			Unplayed: unplayed, Hint: hint}
+		if t.spec != nil {
+			lines, _, flying := unstarted.lines(p)
+			before := Step{InFlight: flying}
+			for _, k := range slices.Sorted(maps.Keys(lines)) {
+				before.State = append(before.State, lines[k])
+			}
+			c.Steps = []Step{before, startsBy(t.spec)}
+		}
 		bound := map[string]Value{}
 		for _, w := range t.witnesses {
 			wt := []term{w.c}
@@ -1525,10 +1547,9 @@ type rawState struct {
 	sent, flying []smt.Sexp
 }
 
-func (u *unrolling) rawState(s *smt.Solver, i int, kinds []*MachineDecl) (*rawState, error) {
-	g := u.gs[i]
+func (u *unrolling) rawState(s *smt.Solver, g *globals, kinds []*MachineDecl) (*rawState, error) {
 	rs := &rawState{decls: slices.Concat(kinds, u.v.s.specs())}
-	terms, names := u.stateTerms(i, rs.decls)
+	terms, names := g.stateTerms(rs.decls)
 	rs.names = names
 	terms = append(terms, g.sent, g.recv, g.count)
 	vs, err := s.Values(texts(terms))

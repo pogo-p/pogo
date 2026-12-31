@@ -67,7 +67,8 @@ invariant askOrGrant: forall (e: eGrant, f: eAsk) :: inflight e && inflight f ==
 
 - `init-condition` and `axiom` are **taken as true without proof**: never write what you only hope.
 - A proof needs no `test`. It is about any number of machines of each kind, all there from the start, each about to run the entry of its
-  start state with any argument. A variable starts with any value unless an `init-condition` says otherwise.
+  start state with any argument. A variable starts with any value unless an `init-condition` says otherwise. The start
+  entry of each `spec` runs after that, before any machine, and the rules are checked after it.
 - A rule can't add up or count over all machines. Keep the total in a variable of a `spec` that is told of each change.
 - pogo also proves that no `assert` fails, no event comes in a state that doesn't mention it, and no send goes to null.
 - For a larger proof, group the facts and say which ones each part needs: `Lemma messages { invariant ...; }`, `Theorem Safety { ... }`,

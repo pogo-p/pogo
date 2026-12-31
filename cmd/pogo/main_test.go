@@ -1063,6 +1063,34 @@ machine Kid { start state S { on eGo goto T; exit { receive { case eIn: { } } } 
 	}
 }
 
+// TestVerifyReboundTests: verify warns of each test where new makes another machine than it names, also through a module.
+func TestVerifyReboundTests(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "rebound.p")
+	write(t, src, `interface IServer();
+machine Server { start state S { } }
+machine Broken { start state S { } }
+machine Client { start state S { entry { var s: Server; s = new Server(); assert s is Server; } } }
+Proof { prove default; }
+module Bad = { Broken -> Server };
+test tcPlain [main=Client]: { Client, Server };
+test tcSame [main=Client]: { Client, Server -> Server };
+test tcIface [main=Client]: { Client, Server, Broken -> IServer };
+test tcBroken [main=Client]: { Client, Broken -> Server };
+test tcModule [main=Client]: (union { Client }, Bad);
+`)
+	out := pogo(t, 0, append(vset("strategy=proof"), src)...)
+	for _, test := range []string{"tcBroken", "tcModule"} {
+		if want := "this says nothing of test " + test + ", where Broken -> Server: there new Server() makes a Broken, here a Server"; !strings.Contains(out, want) {
+			t.Errorf("no %q in: %s", want, out)
+		}
+	}
+	if n := strings.Count(out, "this says nothing of test "); n != 2 {
+		t.Errorf("%d warnings: %s", n, out)
+	}
+	pogo(t, 0, "check", "-x", "-t", "tcPlain|tcSame|tcIface", src)
+	pogo(t, 1, "check", "-x", "-t", "tcBroken", src)
+}
+
 // TestVerifyForeignHandler: a foreign function may be a handler, whose contract holds there.
 func TestVerifyForeignHandler(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "foreign.p")

@@ -182,8 +182,22 @@ type VerifyResult struct {
 	Exhausted bool
 	Held      string `json:",omitempty"` // why solvers waited for SolverMemory, if they did
 	// Warnings are what may make the verdicts say less than they seem to: init conditions with no finite world or
-	// false at P's default values, a consistency check the solver rejected
+	// false at P's default values, a consistency check the solver rejected, a test where new makes another machine
 	Warnings []string `json:",omitempty"`
+}
+
+// rebound warns of the tests where `new K()` makes another machine than K, which verify knows nothing of.
+func (prog *Program) rebound() []string {
+	var out []string
+	for _, t := range prog.Tests {
+		for _, k := range slices.Sorted(maps.Keys(t.Bindings)) {
+			if m := t.Bindings[k]; prog.MachineByID[k] != nil && m.Name != k {
+				out = append(out, fmt.Sprintf("%s: this says nothing of test %s, where %s -> %s: there new %[4]s() makes a %[3]s, "+
+					"here a %[4]s", t.Pos, t.Name, m.Name, k))
+			}
+		}
+	}
+	return out
 }
 
 // Failures are every command's obligations that weren't proved.
@@ -383,7 +397,7 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 			b.settle(f, errProved)
 		}
 	}
-	res := &VerifyResult{Solver: from}
+	res := &VerifyResult{Solver: from, Warnings: v.prog.rebound()}
 	var stuck []stuckStep
 	asserts := false       // an assertion or other obligation of no invariant not proved: only a trace can show it
 	contradictory := false // a consistency check failed: the explicit search can't settle it

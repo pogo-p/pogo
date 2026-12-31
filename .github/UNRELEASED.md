@@ -9,6 +9,8 @@ such as an install script, has none.
 ## Features
 
 - `pogo check`: takes about 5% less time, up to 15% where the program has many small sets and maps.
+- `pogo check`: an exhaustive search of a program with pure functions that have no body starts sooner: listing their values takes about
+  half the time.
 
 ## Bug fixes
 

@@ -87,6 +87,32 @@ func TestSolver(t *testing.T) {
 	}
 }
 
+// TestDoMany: Do reads the answer to each of many commands, so that the next command gets its own, also after one that
+// answers something else; a refused command isn't sent, nor those sent with it.
+func TestDoMany(t *testing.T) {
+	s := start(t.Context(), t)
+	cmds := []string{"(set-logic ALL)", "(declare-const x Int)"}
+	for i := range 3 * unread {
+		cmds = append(cmds, fmt.Sprintf("(assert (> x %d))", i))
+	}
+	if err := s.Do(cmds...); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Do("(assert false)", "(echo \"hi\")"); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("an echo: %v", err)
+	}
+	if err := s.Do("(assert (< x 5000))", "(check-sat)", "(check-sat)"); err == nil || !strings.Contains(err.Error(), "(check-sat) answered sat") {
+		t.Fatalf("checks in Do: %v", err)
+	}
+	if v, err := s.Ask(fmt.Sprintf("(get-value ((> x %d)))", 3*unread-1)); err != nil || v.List[0].List[1].Atom != "true" {
+		t.Fatalf("the next answer: %v %v", v, err)
+	}
+	var e *Error
+	if err := s.Do("(assert (= x true))", "(assert (> x 1))"); !errors.As(err, &e) {
+		t.Fatalf("a type error first: %v", err)
+	}
+}
+
 // TestReset: a solver run once takes a second script after Reset, with its models, and nothing of the first.
 func TestReset(t *testing.T) {
 	bin, _, err := Find()

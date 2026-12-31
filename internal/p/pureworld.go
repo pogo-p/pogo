@@ -564,7 +564,14 @@ func (prog *Program) enumeratePures(ctx context.Context, bin string, kinds []*Ma
 	conds = slices.Concat(q.between(mark{}, q.mark()), conds)
 	pures, typing := v.pureDefs()
 	sets := setsIn(slices.Concat(assertAll(typing), conds)) // not all: 30 machines have 2^31
-	if err := s.Do(slices.Concat(smt.Tuning(), v.s.searchTuning(true), []string{setLogic}, v.preludeOf(kinds, sets, pures, typing), conds)...); err != nil {
+	// short names for the applications: the solver repeats each with its value
+	defs := make([]string, len(apps))
+	for i, a := range apps {
+		d, name := prog.Proofs.Pures[a.key.name], sym("app", strconv.Itoa(i))
+		defs[i] = "(define-fun " + name + " () " + v.s.of(v.s.ty(d.Ret), d.Pos) + " " + pw.texts[i] + ")"
+		pw.texts[i] = name
+	}
+	if err := s.Do(slices.Concat(smt.Tuning(), v.s.searchTuning(true), []string{setLogic}, v.preludeOf(kinds, sets, pures, typing), conds, defs)...); err != nil {
 		return nil, err
 	}
 	perms := renamings(groups, len(kinds))
@@ -583,6 +590,7 @@ func (prog *Program) enumeratePures(ctx context.Context, bin string, kinds []*Ma
 		atoms[bare(mref(j).String())] = j
 	}
 	p := v.s.printer(kinds, first)
+	named := map[term]term{} // an application's equality with a value, in many blocks, -> its name
 	for {
 		res, err := s.Check()
 		if err != nil {
@@ -614,16 +622,22 @@ func (prog *Program) enumeratePures(ctx context.Context, bin string, kinds []*Ma
 				pw.nulls = v.nullFreePure(prog.Proofs.Pures[apps[i].key.name])
 			}
 		}
+		var names []string
 		blocks := map[string]bool{}
 		for k, perm := range perms {
 			same := make([]term, len(apps))
 			for i := range apps {
 				j := appPerm[k][i]
-				same[j] = v.sameAs(apps[j].t, renamedVal(vals[i], perm, atoms), nil)
+				is := v.sameAs(apps[j].t, renamedVal(vals[i], perm, atoms), nil)
+				if named[is] == nil {
+					named[is] = con("is", strconv.Itoa(len(named)))
+					names = append(names, "(define-fun "+named[is].String()+" () Bool "+is.String()+")")
+				}
+				same[j] = named[is]
 			}
 			blocks["(assert "+not(and(same...)).String()+")"] = true
 		}
-		if err := s.Do(slices.Sorted(maps.Keys(blocks))...); err != nil {
+		if err := s.Do(slices.Concat(names, slices.Sorted(maps.Keys(blocks)))...); err != nil {
 			return nil, err
 		}
 	}

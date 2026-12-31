@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -125,15 +126,29 @@ func (s *Solver) info(key string) (string, error) {
 	return term.Printable(strings.Trim(r.List[1].Atom, `"`)), nil
 }
 
-// Do sends commands that answer success (declarations, assertions, push, pop, options).
+// unread is how many commands Do sends before it reads their answers, which must fit in the smallest pipe, 4 kB: else
+// both sides wait for the other to read.
+const unread = 1 << 8
+
+// Do sends commands that answer success (declarations, assertions, push, pop, options). Waiting for each one's answer
+// would take longer than most of them do.
 func (s *Solver) Do(cmds ...string) error {
-	for _, c := range cmds {
-		r, err := s.Ask(c)
-		if err != nil {
+	for some := range slices.Chunk(cmds, unread) {
+		if err := s.send(some...); err != nil {
 			return err
 		}
-		if r.Atom != "success" {
-			return fmt.Errorf("solver: %s answered %s", c, r)
+		var other error
+		for _, c := range some { // all of them, so that the next command reads its own answer
+			r, err := s.answer()
+			if err != nil {
+				return err
+			}
+			if r.Atom != "success" && other == nil {
+				other = fmt.Errorf("solver: %s answered %s", c, r)
+			}
+		}
+		if other != nil {
+			return other
 		}
 	}
 	return nil
@@ -375,17 +390,34 @@ func (s *Solver) Values(terms []string) ([]Sexp, error) {
 
 // Ask sends one command and reads its reply, e.g. (get-model) or (get-value (x)).
 func (s *Solver) Ask(cmd string) (Sexp, error) {
-	if s.err != nil {
-		return Sexp{}, s.err
-	}
-	if err := check(cmd); err != nil {
+	if err := s.send(cmd); err != nil {
 		return Sexp{}, err
 	}
-	_, _ = s.in.WriteString(cmd) // a bufio write error resurfaces in Flush
-	_ = s.in.WriteByte('\n')
-	if err := s.in.Flush(); err != nil {
-		return Sexp{}, s.fail(err)
+	return s.answer()
+}
+
+// send sends cmds, or none if one is refused.
+func (s *Solver) send(cmds ...string) error {
+	if s.err != nil {
+		return s.err
 	}
+	for _, c := range cmds {
+		if err := check(c); err != nil {
+			return err
+		}
+	}
+	for _, c := range cmds {
+		_, _ = s.in.WriteString(c) // a bufio write error resurfaces in Flush
+		_ = s.in.WriteByte('\n')
+	}
+	if err := s.in.Flush(); err != nil {
+		return s.fail(err)
+	}
+	return nil
+}
+
+// answer reads the reply to the first command sent whose reply wasn't read yet.
+func (s *Solver) answer() (Sexp, error) {
 	r, err := s.out.next()
 	if err != nil {
 		return Sexp{}, s.fail(err)

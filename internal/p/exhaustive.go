@@ -29,16 +29,16 @@ type dfs struct {
 	handed int      // deepest choice with branches handed to other workers in this subtree, -1 for none
 	seen   *seenSet // nil when replaying a bug
 	seed   maphash.Seed
-	path   []pathStep     // this run's states, for finding cycles; a prefix carries over from the last run
-	onPath map[uint64]int // fingerprint -> index in path
-	at     int            // scheduling choices reached this run: path[at-1] is the current state
-	buf    []byte         // hashing scratch
-	saves  int            // savedStates; 0: save none, so every run starts afresh; -1, for tests: keep no hashes either
-	spare  []*savedRun    // of states off the path, for the next ones saved
-	reduce bool           // explore one machine where its step is local: see local.go
-	log    *graphLog      // nil: not kept
-	rootAt int            // the steps to this subtree's root, -1 until there
-	sym    bool           // machines of a kind are interchangeable: see alike.go
+	path   []pathStep // this run's states, for finding cycles; a prefix carries over from the last run
+	onPath pathIndex
+	at     int         // scheduling choices reached this run: path[at-1] is the current state
+	buf    []byte      // hashing scratch
+	saves  int         // savedStates; 0: save none, so every run starts afresh; -1, for tests: keep no hashes either
+	spare  []*savedRun // of states off the path, for the next ones saved
+	reduce bool        // explore one machine where its step is local: see local.go
+	log    *graphLog   // nil: not kept
+	rootAt int         // the steps to this subtree's root, -1 until there
+	sym    bool        // machines of a kind are interchangeable: see alike.go
 	alikes alikes
 	acts   *actsOf // what machines may do, by state; nil: no step counts as apart
 	habits habits
@@ -151,7 +151,9 @@ func (d *dfs) unsave(s *pathStep) {
 func (d *dfs) drop(k int) {
 	for i := len(d.path) - 1; i >= k; i-- { // the last first, as all that came of a state is finished before it is
 		s := &d.path[i]
-		delete(d.onPath, s.fp)
+		if e := d.onPath.slot(s.fp); e.at == i+1 {
+			*e = pathSlot{}
+		}
 		if d.seen != nil && d.seen.ends && s.trailAt > d.handed && s.trailAt >= d.root && (d.acts == nil || !s.owes()) {
 			d.seen.finish(s.fp, i)
 		}
@@ -159,6 +161,42 @@ func (d *dfs) drop(k int) {
 	}
 	clear(d.path[k:])
 	d.path = d.path[:k]
+}
+
+// pathIndex finds a path's states by fingerprint: open addressing, half of it empty. The path's last state leaves it first,
+// so emptying its slot leaves the others where slot looks for them.
+type pathIndex []pathSlot
+
+type pathSlot struct {
+	fp uint64
+	at int // 1 + where the first state with fp is in the path; 0: empty
+}
+
+// slot is the one that has fp, or the empty one to put it in.
+func (x pathIndex) slot(fp uint64) *pathSlot {
+	mask := uint64(len(x) - 1) //nolint:gosec // a power of two
+	for i := fp & mask; ; i = (i + 1) & mask {
+		if e := &x[i]; e.at == 0 || e.fp == fp {
+			return e
+		}
+	}
+}
+
+func (e *pathSlot) add(fp uint64, at int) {
+	if e.at == 0 { // else a replay goes round a cycle
+		*e = pathSlot{fp, at}
+	}
+}
+
+// place is fp's slot, until the path grows, with room for it.
+func (d *dfs) place(fp uint64) *pathSlot {
+	if 2*len(d.path) >= len(d.onPath) {
+		d.onPath = make(pathIndex, max(1<<6, 2*len(d.onPath)))
+		for i := range d.path { // in the path's order, as they leave it in reverse
+			d.onPath.slot(d.path[i].fp).add(d.path[i].fp, i+1)
+		}
+	}
+	return d.onPath.slot(fp)
 }
 
 // replaying is true while the run retraces the path kept from the last run: the step under way is unchanged.
@@ -298,9 +336,10 @@ func (d *dfs) next(r *run, steps int, enabled []*machine) *machine {
 			d.log.step(from, &s, d.trail)
 		}
 		explored, added, finished := false, true, false
+		onPath := d.place(s.fp)
 		if d.ends == nil && len(d.trail) >= len(d.script) { // states on the script's prefix were explored before
-			if i, ok := d.onPath[s.fp]; ok {
-				if r.bug = d.hotCycle(r, d.path[i:]); r.bug == nil {
+			if onPath.at > 0 {
+				if r.bug = d.hotCycle(r, d.path[onPath.at-1:]); r.bug == nil {
 					d.unsure = d.unsure || r.loops()
 					r.endless("it returned to a state it was in")
 				}
@@ -326,8 +365,8 @@ func (d *dfs) next(r *run, steps int, enabled []*machine) *machine {
 			s.places = r.localFirst(enabled, ren != nil)
 		}
 		s.enabled = idsOf(enabled)
-		d.onPath[s.fp] = len(d.path)
 		d.path = append(d.path, s)
+		onPath.add(s.fp, len(d.path))
 	}
 	d.save(r)
 	s := &d.path[d.at-1]
@@ -976,7 +1015,7 @@ func (prog *Program) hasRings() bool {
 }
 
 func (s *search) newDFS(seed maphash.Seed) *dfs {
-	return &dfs{seed: seed, stuck: s.stuck, reduce: !s.o.NoReduce, acts: s.acts, sym: s.symmetric(), onPath: map[uint64]int{}, habits: habits{}}
+	return &dfs{seed: seed, stuck: s.stuck, reduce: !s.o.NoReduce, acts: s.acts, sym: s.symmetric(), habits: habits{}}
 }
 
 // newRun is a run of the search's program driven by d.

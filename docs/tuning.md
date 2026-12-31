@@ -73,6 +73,7 @@ An `unknown` is most often a missing fact, not a lack of time. Go through these 
 |---|---|
 | a hint that names `verify.split-cases` | raise it |
 | an `after:` line that names `verify.keep-timeout` | give the loop its own `invariant`, or raise the setting |
+| a hint that a function calls itself more than `verify.unroll` deep | begin the function with an `assert` of what holds at every call ([example](differences/verify-unsupported.md)) |
 | a warning that names `verify.unroll-budget` | give the loop its own `invariant`, or raise the setting |
 | `unknown`, and you think there is a bug | look further: raise `verify.machines` and `verify.depth` |
 | `explicit search stopped: ...` | raise the setting it names, such as `verify.explore-timeout` or `verify.search-memory` |

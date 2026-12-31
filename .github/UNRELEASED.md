@@ -35,6 +35,9 @@ such as an install script, has none.
 - `pogo verify`: no longer proves wrong rules about a program where an invariant, a loop invariant or a quantifier calls a `fun` that
   asserts, assumes or changes a variable: it says to write it as a `pure` function. It says so too for a `fun` that loops or calls itself,
   often an internal error before.
+- `pogo verify`: no longer says "verified" of a program that fails deeper in a recursion than `verify.unroll`, in a function, in a
+  spec's entries that lead back to themselves or in the handler of an event it raises again. A correct function may now need an
+  `assert` of what holds at every call: a hint says so.
 - `pogo lint`: no longer warns about `context.Background` and `signal.NotifyContext` in a function that only `main` uses, such as `run` in
   `err := run()`.
 - `pogo lint`: no longer warns about `context.Background` for cleaning up: in a `defer`, or after `<-ctx.Done()`.

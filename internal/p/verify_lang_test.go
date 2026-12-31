@@ -885,6 +885,55 @@ init-condition forall (a: M) :: a.k == 5;
 Theorem T { invariant five: forall (a: M) :: a.k == 5; }
 Proof { prove T; }
 `, "k = 5;", "k = 6;"},
+	{"a function is checked deeper than its calls are followed", `
+machine M {
+    start state A { entry { f(20); } }
+    fun f(n: int) { if (n > 0) { assert n >= 1; g(n - 1); } }
+    fun g(n: int) { if (n > 0) { assert 7 / n >= 0; f(n - 1); } assert n >= 0 || n < 0; }
+}
+Proof { prove default; }
+`, "assert n >= 1;", "assert n >= 3;"},
+	{"an assert that a function begins with holds deeper too", `
+machine M {
+    var k: int;
+    start state A { entry { if (k > 0) { f(k, k); } } }
+    fun f(n: int, d: int) { var x: int; assert d > 0; x = n / d; if (n > 0) { f(n - 1, d); x = 7 / d; } }
+}
+Proof { prove default; }
+`, "f(n - 1, d)", "f(n - 1, d - 1)"},
+	{"what follows a receive deep in recursion", `
+event e;
+machine M {
+    start state A { entry { f(20); } on e do { } }
+    fun f(n: int) { if (n > 0) { f(n - 1); send this, e; receive { case e: { if (n > 0) { assert 7 / n >= 0; } } } } }
+}
+Proof { prove default; }
+`, "if (n > 0) { assert", "if (n > -2) { assert"},
+	{"a spec's entries going round", `
+event e;
+spec S observes e {
+    var left: int;
+    start state A { on e do { left = 20; goto B, 20; } }
+    state B { entry (n: int) { if (left > 0) { assert left >= 1; left = left - 1; goto C; } } ignore e; }
+    state C { entry { goto B, left; } }
+}
+machine M { start state A { entry { announce e; } ignore e; } }
+Proof { prove default; }
+`, "assert left >= 1;", "assert left >= 2;"},
+	{"an event raised in recursion, by its own handler too", `
+event e;
+event r;
+spec S observes e {
+    var v: int;
+    start state A {
+        on e do { v = 0; f(9); }
+        on r do { if (v < 9) { assert v < 9; v = v + 1; f(9); } }
+    }
+    fun f(n: int) { if (n > 0) { f(n - 1); } else { raise r; } print "f"; }
+}
+machine M { start state A { entry { announce e; } ignore e, r; } }
+Proof { prove default; }
+`, "assert v < 9;", "assert v < 8;"},
 	{"receive, then the rest of the block", `
 event ping: (v: int);
 machine M {

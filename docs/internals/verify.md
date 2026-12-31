@@ -352,15 +352,21 @@ What such an iteration may change, its condition's calls included, is arbitrary 
 stays as it was. Which is which is read off the code. pogo compares that with what the iteration then does change, and
 stops with an internal error if it missed something, as the proof would be wrong. It does the same for every call.
 
-A recursive call makes whatever the function may change arbitrary, its result too. A function that may wait or leave
-the handler and calls itself only as the last thing it does runs as a loop instead, each tail call an iteration. Other
-recursion that may wait either returns, as above, or leaves the machine waiting somewhere inside it: each later step
-there takes an event one of its receives takes, changes what it may, and waits again or returns, the caller going on
-exactly. Recursion that may goto or raise may also, on a path of its own, take each such goto (its entry's argument
-arbitrary) or raise (its payload arbitrary): once the handler ends, each target or event once over all the paths to
-it; one reached again from its own run makes the machine arbitrary. A recursive pure function expands four recursive
-calls deep; a call deeper is an arbitrary function of its arguments, as a definition that may not terminate can't be
-an equation.
+A recursive call past `verify.unroll` makes whatever the function may change arbitrary, its result too. What may fail in
+calls that deep is checked in one more run, from that state and with arbitrary arguments: of the function, and of every
+other in its recursion. All deeper calls start in such a state, so one run in a step covers them, made once all that
+leads to it has run. It assumes the asserts that the function begins with, as each call past `verify.unroll` is checked
+for those. What the run ends in is dropped: the arbitrary state covers it. A spec's entry that its own gotos lead to again, and an event that its own handler raises
+again through recursion, get such a run too. The search for a counterexample has none, as P may never reach that state.
+
+A function that may wait or leave the handler and calls itself only as the last thing it does runs as a loop instead,
+each tail call an iteration. Other recursion that may wait either returns, as above, or leaves the machine waiting
+somewhere inside it: each later step there takes an event one of its receives takes, changes what it may, and waits
+again or returns, the caller going on exactly. Recursion that may goto or raise may also, on a path of its own, take
+each such goto (its entry's argument arbitrary) or raise (its payload arbitrary): once the handler ends, each target or
+event once over all the paths to it; one reached again from its own run makes the machine arbitrary. A recursive pure
+function expands four recursive calls deep; a call deeper is an arbitrary function of its arguments, as a definition
+that may not terminate can't be an equation.
 
 A `receive` ends the step: the machine waits, its locals (every function's on the way) kept in a hidden variable, and a
 later step takes an in-flight event of one of the cases and runs the case, then the rest: of the block, the loop again,

@@ -27,7 +27,8 @@ type kont struct {
 	coll  term
 	after term
 	call  *callFrame
-	move  *move // a goto, once the function running returns
+	move  *move    // a goto, once the function running returns
+	deep  *FunDecl // waiting deeper in its recursion than the proof follows: past it, only its summary runs
 }
 
 // move is a goto's rest: the with function unless it ran, then the move to target with the entry's argument; pay
@@ -52,6 +53,8 @@ func (k kont) key() string {
 		return fmt.Sprintf(" c%p:%p", k.call.f, k.call.use.call)
 	case k.move != nil:
 		return fmt.Sprintf(" m%p:%p", k.move.target, k.move.with)
+	case k.deep != nil:
+		return " deep"
 	}
 	return ""
 }
@@ -475,6 +478,9 @@ func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 	returns := make([]func(), len(frames)) // each call frame's function, on the stack until it returns
 	for j := len(frames) - 1; j >= 0; j-- {
 		f := frames[j]
+		if f.deep != nil {
+			x.deepened(f.deep)
+		}
 		if !f.keeps() {
 			continue
 		}
@@ -566,6 +572,8 @@ func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 				exits = append(exits, exit{st: fall, leave: true})
 			}
 			fall = nil
+		case f.deep != nil: // what goes on after it, or waits in it, is the summary's
+			fall, x.leaves = nil, nil
 		}
 	}
 	for _, e := range exits { // left the handler, outside any call

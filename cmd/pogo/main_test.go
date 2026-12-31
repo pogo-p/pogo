@@ -1631,17 +1631,39 @@ test tc [main=M]: assert P in { M, N, K };
 	))
 }
 
+// TestVerifyDeepRecursionMemory: functions that call themselves and the next one are each checked once past verify.unroll, not
+// once for each way there.
+func TestVerifyDeepRecursionMemory(t *testing.T) {
+	const layers = 12
+	var funs strings.Builder
+	for i := range layers {
+		fmt.Fprintf(&funs, "  fun f%d(d: int) { if (d > 0) { f%[1]d(d - 1); f%d(d - 1); k = k + 1; } }\n", i, min(i+1, layers-1))
+	}
+	src := filepath.Join(t.TempDir(), "layers.p")
+	write(t, src, "machine M { var k: int; start state S { entry { f0(2); } }\n"+funs.String()+"}\nProof { prove default; }\n")
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	pogo(t, 0, append(vset("workers=1", "strategy=proof"), src)...)
+	runtime.ReadMemStats(&after)
+	mb := (after.TotalAlloc - before.TotalAlloc) >> 20
+	t.Logf("%d MB allocated", mb)
+	if mb > 300 {
+		t.Error("too much")
+	}
+}
+
+// notProved are variants of a program that fails: verify, run as proof, says says of it, and check -x msg.
+func notProved(name, old, with string, proof []string, says, msg string) []variant {
+	return []variant{{name, old, with, proof, 1, says}, {name + ", run", old, with, []string{"check", "-x"}, 1, msg}}
+}
+
 // TestVerifyLoopChanges: verify counts what a loop or a recursive function changes by a call in a while's condition, a send's
 // target or an assume, and by declaring a variable again.
 func TestVerifyLoopChanges(t *testing.T) {
 	const loop, claim = "while (more()) { }", "assert false"
-	proof, all := vset("strategy=proof", "timeout=1s", "unroll=2"), []string{"check", "-x"}
+	proof := vset("strategy=proof", "timeout=1s", "unroll=2")
 	changed := func(name, by, wrong string) []variant {
-		with := by + " " + wrong
-		return []variant{
-			{name, loop + " " + claim, with, proof, 1, "not verified"},
-			{name + ", run", loop + " " + claim, with, all, 1, "assertion failed"},
-		}
+		return notProved(name, loop+" "+claim, by+" "+wrong, proof, "not verified", "assertion failed")
 	}
 	runVariants(t, `
 event eX;
@@ -1662,6 +1684,86 @@ test tc [main=M]: { M };
 		changed("declared again", "i = 7; while (more()) { var i: int; }", "assert i == 7"),
 		changed("recursion", "again(9);", "assert n < 5"),
 	))
+}
+
+// TestVerifyDeepRecursion: what fails deeper in a recursion than verify.unroll isn't proved, in functions, in a spec's entries and
+// in what a raised event runs, and a failure's hint says what to do.
+func TestVerifyDeepRecursion(t *testing.T) {
+	const body, hint = "BODY", "where f calls itself more than verify.unroll deep"
+	fails := func(name, with, says, msg string) []variant {
+		return notProved(name, body, with, vset("strategy=proof", "timeout=1s"), says, msg)
+	}
+	runVariants(t, `
+machine M {
+  var k: int;
+  start state S { entry { f(20); BODY
+}
+Proof { prove default; }
+test tc [main=M]: { M };
+`, slices.Concat(
+		fails("assert", "} } fun f(a: int) { if (a > 0) { f(a - 1); } assert a != 1; }", hint, "assertion failed"),
+		fails("division", "} } fun f(a: int) { if (a > 0) { f(a - 1); } k = 7 / (a - 1); }", hint, "division by zero"),
+		fails("then nothing", "assume false; } } fun f(a: int) { assert a > 0; f(a - 1); print \"f\"; }", hint, "assertion failed"),
+		fails("through another", "} } fun f(a: int) { if (a > 0) { g(a - 1); k = 1; } } fun g(a: int) { assert a != 1; f(a); }", hint, "assertion failed"),
+	))
+	runVariants(t, `
+event eX: int; event eR;
+spec P observes eX { var c: int; BODY }
+machine M { start state S { entry { announce eX, 20; } ignore eX, eR; } }
+Proof { prove default; }
+test tc [main=M]: assert P in { M };
+`, slices.Concat(
+		fails("spec function", "start state S { on eX do (n: int) { f(n); } } fun f(n: int) { assert n != 1; if (n > 0) { f(n - 1); c = 1; } }", hint, "assertion failed"),
+		fails("spec entries", "start state S { on eX goto A; } state A { entry (n: int) { assert n != 1; if (n > 0) { goto A, n - 1; } } }",
+			"P's gotos lead to A again", "assertion failed"),
+		fails("spec function at the start", "start state S { entry { f(20); } on eX do { } } fun f(n: int) { assert n != 1; if (n > 0) { f(n - 1); c = 1; } }",
+			hint, "assertion failed"),
+		fails("spec entries at the start", "start state S { entry { assert c < 15; c = c + 1; goto A; } on eX do { } } state A { entry { goto S; } }",
+			"P's gotos lead to ", "assertion failed"),
+		fails("spec entries going round at the start", `start state S { entry { c = c + 1; if (c < 30) { goto A; } } on eX do { } }
+  state A { entry { c = c + 1; if (c < 31) { goto B; } } } state B { entry { c = c + 1; assert c < 20; if (c < 32) { goto S; } } }`,
+			"P's gotos lead to ", "assertion failed"),
+		fails("raised again", `start state S { on eX do (n: int) { f(n); } on eR do { assert c != 3; c = c + 1; f(20); } }
+  fun f(n: int) { if (n > 0) { f(n - 1); } else { raise eR; } c = 0; }`, "recursion leads here again", "assertion failed"),
+	))
+	runVariants(t, `
+event eR;
+machine M {
+  var k: int;
+  start state S { entry { f(12); } on eR do { assert k < 3; k = k + 1; f(12); } }
+  fun f(n: int) { if (n > 0) { f(n - 1); } else { raise eR; } print "f"; }
+}
+invariant none: forall (e: event) :: inflight e ==> !(e is eR);
+Proof { prove default using none; }
+test tc [main=M]: { M };
+`, fails("raised by a machine", body, "FAIL Proof 1: prove default using none", "assertion failed"))
+	// each of P's states is reached deep from several places in M's entry, where M.x is another
+	reads := func(name, with string, verdict int) variant {
+		return variant{"reads the machine, " + name, "RULE", with, vset("strategy=proof", "timeout=1s"), verdict, "verified: "}
+	}
+	runVariants(t, `
+event eX; event eY;
+spec P observes eX, eY { var c: int; var y: bool;
+  start state S { on eX do { c = 0; y = false; goto A; } on eY do { c = 0; y = true; goto D; } }
+  state A { entry { c = c + 1; if (c < 30) { goto B; } goto S; } }
+  state B { entry { c = c + 1; if (c < 30) { goto C; } goto S; } }
+  state C { entry { c = c + 1; assert c < 20 || (forall (m: M) :: RULE); if (c < 30 && y) { goto D; } if (c < 30) { goto A; } goto S; } }
+  state D { entry { c = c + 1; if (c < 30) { goto E; } goto S; } }
+  state E { entry { c = c + 1; if (c < 30) { goto C; } goto S; } }
+}
+machine M {
+  var x: int;
+  start state S { entry { x = 1; announce eX; x = 2; announce eX; x = 3; announce eY; x = 0; } ignore eX, eY; }
+}
+init-condition forall (m: M) :: m.x == 0;
+invariant zero: forall (m: M) :: m.x == 0;
+Proof { prove zero; prove default using zero; }
+`, []variant{
+		reads("holds", "m.x == m.x", 0),
+		reads("first place", "m.x != 1", 1),
+		reads("second place", "m.x != 2", 1),
+		reads("another way round", "m.x != 3", 1),
+	})
 }
 
 // TestVerifyQuorumMonotone: a set holding a quorum is a quorum. As an init condition it holds only at the start, as P

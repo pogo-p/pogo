@@ -14,8 +14,17 @@ This happens with:
 
 P has no invariants for `while`, so past the exact iterations pogo may know little more than what the loop's exit says.
 
-**Why:** a proof has to cover any number of iterations and calls. **What to do:** give a `foreach` invariants, or raise
-`verify.unroll`.
+In recursion deeper than `verify.unroll`, a function's arguments may be anything, except for what its first asserts say:
+
+```p
+fun shares(left: int, each: int) {
+  assert each > 0;                      // without it, each may be 0 in the division
+  if (left / each > 0) { shares(left - each, each); given = given + 1; }
+}
+```
+
+**Why:** a proof has to cover any number of iterations and calls. **What to do:** give a `foreach` invariants, begin a
+recursive function with an `assert` of what holds at every call, or raise `verify.unroll`.
 
 The error "the verifier can't handle ..." names the construct and its position. No valid program should reach it, with one
 exception, which P's verifier doesn't take either.

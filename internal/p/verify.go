@@ -419,7 +419,9 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 					vd = Proved
 				}
 				got := Obligation{Proof: c.name, What: ob.what, At: ob.at, Step: j.step, Verdict: vd}
-				if vd != Proved && ob.hint != nil {
+				if vd != Proved && ob.deep != "" {
+					got.Hint = ob.deep
+				} else if vd != Proved && ob.hint != nil {
 					got.Hint = ob.hint()
 				}
 				_, capped := checks[refs[ji][oi]].splits()
@@ -1363,6 +1365,7 @@ func (v *verifier) commit(q *query, x *exec, fall *sstate, at Pos, pn int) took 
 		ends = append(ends, fall)
 	}
 	ends = append(ends, x.ended()...)
+	v.runDeeper(q) // before the assumption that the handler ends, which says nothing about these
 	post := x.merge(ends)
 	if post != nil {
 		q.assume(post.pc) // the handler ends on some path: a loop's head is where it ends
@@ -2256,6 +2259,7 @@ type modified struct {
 	takes        map[string]bool // events its receives take: true if each of them does
 	gotos        map[*StateDecl]bool
 	raises       map[string]bool
+	calls        map[*FunDecl]bool // the functions it calls, and those they call
 }
 
 func (v *verifier) modified(s Stmt) modified { return v.modifiedIn(s, false) }
@@ -2290,8 +2294,8 @@ func (m modified) observed(sp *MachineDecl) bool {
 
 func (v *verifier) walkModified(s Stmt, cases bool) modified {
 	mod := modified{locals: map[string]*ty{}, fields: map[string]bool{}, events: map[string]bool{},
-		takes: map[string]bool{}, gotos: map[*StateDecl]bool{}, raises: map[string]bool{}}
-	seen, received := map[*FunDecl]bool{}, false
+		takes: map[string]bool{}, gotos: map[*StateDecl]bool{}, raises: map[string]bool{}, calls: map[*FunDecl]bool{}}
+	received := false
 	var walk, walkStmt func(s Stmt, top bool)
 	var calls func(e Expr)
 	root := func(e Expr, top bool) {
@@ -2325,8 +2329,8 @@ func (v *verifier) walkModified(s Stmt, cases bool) modified {
 	}
 	calls = func(e Expr) {
 		inspect(e, func(e Expr) {
-			if c, ok := e.(*CallExpr); ok && c.Fun != nil && c.Fun.Body != nil && !seen[c.Fun] {
-				seen[c.Fun] = true
+			if c, ok := e.(*CallExpr); ok && c.Fun != nil && c.Fun.Body != nil && !mod.calls[c.Fun] {
+				mod.calls[c.Fun] = true
 				walk(c.Fun.Body, false)
 			}
 		})

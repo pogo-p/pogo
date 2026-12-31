@@ -47,6 +47,7 @@ type obligation struct {
 	program    bool          // an assert or requires in the program
 	keeps      int16         // for keepLoops to prove: keepsAll, keepsShort, or i+1 for the step's i-th kept invariant alone
 	hint       func() string // for an unproved one, once everything is encoded: what may prove it, or ""
+	deep       string        // that hint where it checks recursion deeper than the proof follows
 }
 
 const (
@@ -109,6 +110,8 @@ type query struct {
 	looped  bool            // some loop, or entries of a spec going round, may end anyhow
 	loops   []loopAt        // the loops without invariants of their own, in encoding order
 	writes  map[term][]term // the keys each array constant defined in it was stored at, for splitting goals
+	deeper  []*deepRun      // runs to come of recursion deeper than the proof follows
+	deepIn  string          // while such a run is encoded, why what it checks can fail
 	consts  constants       // what near looks up, made once the encoding is done
 }
 
@@ -285,7 +288,7 @@ func (q *query) consistent(what string, at Pos) {
 }
 
 func (q *query) oblige(t term, what string, at Pos, inv *Invariant) {
-	q.obs = append(q.obs, obligation{term: t, hyps: len(q.hyps), what: what, at: at, inv: inv})
+	q.obs = append(q.obs, obligation{term: t, hyps: len(q.hyps), what: what, at: at, inv: inv, deep: q.deepIn})
 }
 
 // obligeKeeps obliges t of a loop, for keepLoops to prove.
@@ -302,7 +305,7 @@ func (x *exec) index(st *sstate, i, n term, pos Pos) term {
 // nested runs another machine's or state's handler inside x's: same query and call bookkeeping, its own paths.
 func (x *exec) nested(self *MachineDecl, state *StateDecl, entering map[*StateDecl]bool) *exec {
 	return &exec{v: x.v, q: x.q, logical: x.logical, self: self, state: state, pre: x.pre,
-		in: x.inlining(), depth: x.depth, entering: entering}
+		in: x.inlining(), depth: x.depth, entering: entering, deep: x.deep}
 }
 
 // inlining is a handler's call and loop bookkeeping, shared with the handlers nested in it.
@@ -427,6 +430,8 @@ type exec struct {
 	reunfolds int                 // of those expansions, recursive ones
 	escaped   map[escape]*pending // gotos and raises recursion may make, run once the handler ends
 	escaping  map[escape]bool     // the escapes whose runs led to the code running
+	deep      *deepRun            // the code running is recursion deeper than the proof follows; nil for a step's own
+	inner     bool                // in a function deeper than that: the summary has its gotos and raises
 	kept      *keep               // a step's invariants, which its loops without invariants keep; nil for none
 	entry     *sstate             // while a foreach's invariants are encoded, the state it began in, for old(x)
 }
@@ -535,10 +540,10 @@ func (x *exec) merge(states []*sstate) *sstate {
 			g.svars[sp][f] = pick(x.v.varSort(sp, f), f, func(s *sstate) term { return s.g.svars[sp][f] })
 		}
 	}
-	if x.self != nil && !x.self.Spec {
-		out.mstate = pick(sym("S", x.self.Name), "state", func(s *sstate) term { return s.mstate })
+	if r := out.run; r != nil { // also while a spec runs: deep runs of its code merge paths from all over the handler
+		out.mstate = pick(sym("S", r.m.Name), "state", func(s *sstate) term { return s.mstate })
 		for _, f := range slices.Sorted(maps.Keys(out.mfields)) {
-			out.mfields[f] = pick(x.v.varSort(x.self, f), f, func(s *sstate) term { return s.mfields[f] })
+			out.mfields[f] = pick(x.v.varSort(r.m, f), f, func(s *sstate) term { return s.mfields[f] })
 		}
 	}
 	for _, l := range slices.Sorted(maps.Keys(out.locals)) {
@@ -699,11 +704,7 @@ func (x *exec) stmt1(st *sstate, s Stmt) (fall *sstate, exits []exit) {
 		}
 		return nil, []exit{{st: st, ret: ret}}
 	case *AssertStmt:
-		t := implies(st.pc, x.expr(st, s.Cond))
-		x.q.assertion(t, whatAssertion, s.Pos)
-		if !x.q.seeking { // past an assert the run has it, as P stops where one fails: a lemma for what follows
-			x.q.assume(t)
-		}
+		x.assert(st, s)
 	case *AssumeStmt:
 		x.q.assume(implies(st.pc, x.expr(st, s.Cond)))
 	case *SendStmt:
@@ -919,6 +920,9 @@ func runsNothing(t *Trans, ev string) bool {
 
 // raise ends the handler and has the machine take ev in its state at once; nil when every path aborts.
 func (x *exec) raise(st *sstate, ev string, pay term, at Pos) *sstate {
+	if x.inner {
+		return nil
+	}
 	t := x.state.On[ev]
 	switch {
 	case runsNothing(t, ev):
@@ -942,6 +946,15 @@ func (x *exec) label(st *sstate, to, act term) term {
 	st.g.sent = x.q.define(sortLabels, "sent", store(st.g.sent, l, smtTrue))
 	st.g.count = x.q.define(sortInt, "count", plus(st.g.count, 1))
 	return l
+}
+
+// assert runs s in st.
+func (x *exec) assert(st *sstate, s *AssertStmt) {
+	t := implies(st.pc, x.expr(st, s.Cond))
+	x.q.assertion(t, whatAssertion, s.Pos)
+	if !x.q.seeking { // past an assert the run has it, as P stops where one fails: a lemma for what follows
+		x.q.assume(t)
+	}
 }
 
 // passed is payload pay of event ev (nil for none) as type to: no payload passes null, as P does.
@@ -977,6 +990,9 @@ func (x *exec) trans(st *sstate, t *Trans, pay term, ev string, pos Pos) *sstate
 
 // transfer runs a goto: the state's exit, then the with function, then the move to the target.
 func (x *exec) transfer(st *sstate, mv *move, pos Pos) *sstate {
+	if x.inner {
+		return nil
+	}
 	if x.state != nil && x.state.Exit != nil {
 		n := x.push(kont{move: mv})
 		st, _ = x.call(st, x.state.Exit, nil, pos, dropped)
@@ -1018,14 +1034,14 @@ func (x *exec) specEnter(st *sstate, target *StateDecl, arg term, pos Pos) *ssta
 	if f == nil {
 		return st
 	}
-	if x.entering[target] { // entries going round: the spec may end anyhow
+	if x.entering[target] || x.enough(len(x.entering)) { // entries going round: the spec may end anyhow
 		x.q.looped = true
 		out := st.clone(st.pc)
 		out.g.spec[x.self] = x.q.fresh(sym("S", x.self.Name), "state")
 		for _, v := range slices.Sorted(maps.Keys(out.g.svars[x.self])) {
-			out.g.svars[x.self][v] = x.q.fresh(x.v.varSort(x.self, v), v)
+			out.g.svars[x.self][v] = x.anyOf(x.v.varTy(x.self, v), x.v.varSort(x.self, v), v)
 		}
-		return out
+		return x.deepEntry(out, target, pos)
 	}
 	entering := maps.Clone(x.entering)
 	if entering == nil {
@@ -1197,22 +1213,36 @@ func (x *exec) handlerArgs(st *sstate, f *FunDecl, pay term, ev string, pos Pos)
 // call inlines f: its parameters are args, its other locals start as their declarations set them. It returns the state after it and
 // its result; use is what the caller does with that, nil inside a larger expression.
 func (x *exec) call(st *sstate, f *FunDecl, args []term, pos Pos, use *callUse) (*sstate, term) {
+	if x.deep.has(deepCode{self: x.self, code: f}) {
+		return x.recurse(st, f, args, pos, use)
+	}
 	if in := x.inlining(); in.calling[f] > 0 { // recursion: inlined while shallow, as a summary beyond
 		if in.calling[f] > x.v.unrolls || in.recursed >= 4*x.v.unrolls {
-			return x.recurse(st, f, pos, use)
+			return x.recurse(st, f, args, pos, use)
 		}
 		in.recursed++
 	}
-	defer x.enter(f)()
-	defer x.pop(len(x.frames))
-	caller, callerSort := st.locals, st.lsort
-	x.frames = append(x.frames, kont{call: &callFrame{f: f, use: use, locals: caller, lsort: callerSort}})
+	return x.inline(st, f, args, pos, use)
+}
+
+// called is st as f's body begins, called with args.
+func (x *exec) called(st *sstate, f *FunDecl, args []term, pos Pos) *sstate {
 	body := st.clone(st.pc)
 	body.locals, body.lsort = map[string]term{}, map[string]string{}
 	for i, p := range f.Params {
 		body.locals[p.Name] = args[i]
 		body.lsort[p.Name] = x.v.s.of(x.v.s.ty(p.Type), pos)
 	}
+	return body
+}
+
+// inline is call without a look at how deep the recursion is.
+func (x *exec) inline(st *sstate, f *FunDecl, args []term, pos Pos, use *callUse) (*sstate, term) {
+	defer x.enter(f)()
+	defer x.pop(len(x.frames))
+	caller, callerSort := st.locals, st.lsort
+	x.frames = append(x.frames, kont{call: &callFrame{f: f, use: use, locals: caller, lsort: callerSort}})
+	body := x.called(st, f, args, pos)
 	code := f.Body
 	if loop := x.v.s.tailLoop(f); loop != nil && x.v.modified(f.Body).leaves { // inlining it never ends
 		code = loop
@@ -1302,24 +1332,26 @@ func (x *exec) returned(f *FunDecl, fall *sstate, exits []exit, pos Pos) (*sstat
 	return out, x.q.define(sort, f.Name, ret)
 }
 
+// anyOf is any value of type t that a program can hold: a seq well formed, a machine of its kind.
+func (x *exec) anyOf(t *ty, sort, hint string) term {
+	v := x.q.fresh(sort, hint)
+	x.q.assume(x.v.s.wellFormedAs(sort, v))
+	x.kinded(t, v)
+	return v
+}
+
 // havoc is st with everything that code modifying mod may change arbitrary.
 func (x *exec) havoc(st *sstate, mod modified) *sstate {
 	x.looped, x.q.looped = true, true
 	head := st.clone(st.pc)
-	fresh := func(t *ty, sort, hint string) term { // a value a program can hold: a seq well formed, a machine kinded
-		v := x.q.fresh(sort, hint)
-		x.q.assume(x.v.s.wellFormedAs(sort, v))
-		x.kinded(t, v)
-		return v
-	}
-	field := func(m *MachineDecl, f string) term { return fresh(x.v.varTy(m, f), x.v.varSort(m, f), f) }
+	field := func(m *MachineDecl, f string) term { return x.anyOf(x.v.varTy(m, f), x.v.varSort(m, f), f) }
 	fields := head.mfields
 	if x.self.Spec {
 		fields = head.g.svars[x.self]
 	}
 	for _, n := range slices.Sorted(maps.Keys(mod.locals)) {
 		if _, ok := head.locals[n]; ok {
-			head.locals[n] = fresh(mod.locals[n], head.lsort[n], n)
+			head.locals[n] = x.anyOf(mod.locals[n], head.lsort[n], n)
 		}
 	}
 	for _, f := range slices.Sorted(maps.Keys(mod.fields)) {
@@ -2534,8 +2566,8 @@ func (x *exec) escapes(st *sstate, mod modified, pos Pos) *sstate {
 	path := func(e escape) {
 		k++
 		b := st.clone(and(st.pc, eq(which, intLit(int64(k)))))
-		if x.escaping[e] { // reached again from its own run: the machine may end anyhow
-			x.leaves = append(x.leaves, x.anything(b))
+		if x.escaping[e] || x.enough(len(x.escaping)) { // reached again from its own run: the machine may end anyhow
+			x.leaves = append(x.leaves, x.deepEscape(x.anything(b), e, pos))
 			return
 		}
 		if x.escaped == nil {
@@ -2597,19 +2629,23 @@ func (x *exec) runEscapes() {
 // runEscape takes escape e on its paths merged.
 func (x *exec) runEscape(e escape, p *pending) {
 	x.escaping, p.from[e] = p.from, true
-	st := x.merge(p.paths)
+	x.escape(x.merge(p.paths), e, p.pos)
+}
+
+// escape takes e from st, with any argument or payload.
+func (x *exec) escape(st *sstate, e escape, pos Pos) {
 	if e.to != nil {
 		var arg term
 		if a := x.v.s.entryArg(e.to); a != nil {
-			arg = x.q.fresh(x.v.s.of(a, p.pos), "arg")
+			arg = x.anyOf(a, x.v.s.of(a, pos), "arg")
 		}
-		st = x.transfer(st, &move{target: e.to, arg: arg}, p.pos)
+		st = x.transfer(st, &move{target: e.to, arg: arg}, pos)
 	} else {
 		var pay term
 		if t := x.v.s.payload(e.ev); t != nil {
-			pay = x.q.fresh(x.v.s.of(t, p.pos), "pay")
+			pay = x.anyOf(t, x.v.s.of(t, pos), "pay")
 		}
-		st = x.raise(st, e.ev, pay, p.pos)
+		st = x.raise(st, e.ev, pay, pos)
 	}
 	if st != nil {
 		x.leaves = append(x.leaves, st)
@@ -2626,9 +2662,10 @@ func (e escape) cmp(o escape) int {
 	return cmp.Or(cmp.Compare(e.ev, o.ev), strings.Compare(name(e.to), name(o.to)))
 }
 
-// anything is st with its machine's state, variables and wait, the specs and the network arbitrary.
+// anything is st with its machine's state, variables and wait, the specs and the network arbitrary. Specs' start entries run
+// before anything is sent.
 func (x *exec) anything(st *sstate) *sstate {
-	mod := modified{fields: map[string]bool{}, state: true, sends: true, events: map[string]bool{}}
+	mod := modified{fields: map[string]bool{}, state: true, sends: x.pre != nil, events: map[string]bool{}}
 	fields := st.mfields
 	if x.self.Spec {
 		fields = st.g.svars[x.self]
@@ -2640,6 +2677,12 @@ func (x *exec) anything(st *sstate) *sstate {
 		mod.events[e] = true
 	}
 	out := x.havoc(st, mod)
+	if r := st.run; r != nil && x.self.Spec { // told at any point of a handler, whose machine its rules may read
+		out.mstate = x.q.fresh(sym("S", r.m.Name), "state")
+		for _, f := range slices.Sorted(maps.Keys(out.mfields)) {
+			out.mfields[f] = x.anyOf(x.v.varTy(r.m, f), x.v.varSort(r.m, f), f)
+		}
+	}
 	x.keepNetwork(out, mod)
 	return out
 }
@@ -2725,7 +2768,9 @@ func (x *exec) summary(st *sstate, mod modified, pos Pos) (out, waits *sstate) {
 	mod.locals = nil // its own, not the caller's
 	out = x.havoc(st, mod)
 	x.keepNetwork(out, mod)
-	out = x.escapes(out, mod, pos)
+	if !x.inner {
+		out = x.escapes(out, mod, pos)
+	}
 	if len(mod.takes) == 0 {
 		return out, nil
 	}
@@ -2733,9 +2778,15 @@ func (x *exec) summary(st *sstate, mod modified, pos Pos) (out, waits *sstate) {
 	return out.clone(and(out.pc, not(w))), out.clone(and(out.pc, w))
 }
 
-// recurse is a recursive call, as inlining it never ends: whatever it may change becomes arbitrary, its result too.
-func (x *exec) recurse(st *sstate, f *FunDecl, pos Pos, use *callUse) (*sstate, term) {
+// recurse is a recursive call, as inlining it never ends: whatever it may change becomes arbitrary, its result too. What f
+// asserts first holds at this call, as at every other.
+func (x *exec) recurse(st *sstate, f *FunDecl, args []term, pos Pos, use *callUse) (*sstate, term) {
+	in := x.called(st, f, args, pos)
+	for _, a := range leading(f) {
+		x.assert(in, a)
+	}
 	out, waits := x.summary(st, x.v.modified(f.Body), pos)
+	out = x.deepCall(out, f, pos)
 	if waits != nil { // it may wait somewhere inside: the machine waits, a later step going on from there
 		if use == nil {
 			panic(unsupported(pos, "recursion through %s, which may wait, inside an expression", f.Name))

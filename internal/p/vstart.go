@@ -33,10 +33,14 @@ func (v *verifier) startSpecs(q *query, g *globals) (*globals, []target) {
 				fails = append(fails, target{what: ob.what, at: ob.at, viol: not(ob.term), spec: sp})
 			}
 		}
-		if st == nil { // it never ends: nothing follows
-			q.assume(smtFalse)
-			return g, fails
+		if st == nil {
+			break
 		}
+	}
+	v.runDeeper(q) // before the assumption that they end
+	if st == nil { // one never does: nothing follows
+		q.assume(smtFalse)
+		return g, fails
 	}
 	q.assume(st.pc)
 	return st.g, fails

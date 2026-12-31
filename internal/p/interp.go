@@ -100,6 +100,7 @@ type bugError struct {
 	pos      Pos    // where the program failed, when it did (not for liveness or a schedule's end)
 	what     string // the verifier's obligation the failure breaks, if any: a trace of it settles that goal
 	internal bool   // pogo failed, not the program
+	assumed  bool   // an assume doesn't hold: to verify, no such run is in the model
 }
 
 // The texts of the verifier's obligations a run can break, shared so a failure names the one it breaks.

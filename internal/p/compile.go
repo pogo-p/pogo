@@ -447,7 +447,7 @@ func (c *compiler) simple(s Stmt) effect {
 				if m.r.closed != nil {
 					panic(pruned{})
 				}
-				m.fail(s.Pos, "assumption failed")
+				panic(&bugError{msg: s.String() + ": assumption failed", pos: s.Pos, assumed: true})
 			}
 		}
 	case *PrintStmt:

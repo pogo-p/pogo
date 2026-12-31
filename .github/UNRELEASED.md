@@ -45,6 +45,7 @@ such as an install script, has none.
 - `pogo verify`: no longer says "model-checked" of some broken rules over all ints or events, such as `m.n < 2 || !(x == 7)`, where one side
   of an `||` or `==>` doesn't use the variable.
 - `pogo verify`: the search no longer goes past an `assume` it can't evaluate, such as one over every int, to a trace that can't happen.
+- `pogo verify`: the search no longer calls an `assume` that doesn't hold a counterexample: such a run is outside the model, as in the proof.
 - `pogo verify`: rules about any `event`, such as `inflight e ==> e is eA`, get the right answer from the search too. In a proof, as in P, a
   `goto` on its way is an event; the search left it out, so it could call a broken rule "model-checked" or show a trace against a true one.
 - `pogo verify`: no longer stops with an internal error at a call without a result where both the function and an argument wait, such as

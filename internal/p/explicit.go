@@ -308,12 +308,12 @@ func (v *verifier) explore(ctx context.Context, bin string, w world, invs []*Inv
 			}
 		}
 		if !skip {
-			c, why := x.startSpecs()
+			c, runs, why := x.startSpecs()
 			if c != nil && !x.reported[c.key()] {
 				x.reported[c.key()] = true
 				out = append(out, *c)
 			}
-			x.unchecked, skip = cmp.Or(x.unchecked, why), c != nil || why != ""
+			x.unchecked, skip = cmp.Or(x.unchecked, why), !runs
 		}
 		if !skip { // skipped: no P state, or none runs from it
 			found, stop := x.bfs(ctx, &open)
@@ -456,21 +456,21 @@ func (x *explorer) start(s *smt.Solver, u *unrolling) (pin term, skip bool, err 
 	return pin, false, nil
 }
 
-// startSpecs runs the specs' start entries from the initial state loaded: the counterexample of one that fails, or why one
-// can't be run.
-func (x *explorer) startSpecs() (*Counterexample, string) {
+// startSpecs runs the specs' start entries from the initial state loaded: whether a run goes on from there, and if not, the
+// counterexample of one that fails or why one can't be run; neither past an assume that doesn't hold.
+func (x *explorer) startSpecs() (c *Counterexample, runs bool, why string) {
 	if len(x.v.starting()) == 0 {
-		return nil, ""
+		return nil, true, ""
 	}
 	before := Step{State: x.lines(nil)}
 	mon, bug, why := x.r.startSpecs()
-	if bug == nil {
-		return nil, why
+	if bug == nil || bug.assumed {
+		return nil, bug == nil && why == "", why
 	}
 	f := bug.failing()
 	x.b.broken(f)
 	return &Counterexample{What: f.what, At: f.at, Machines: len(x.kinds), Replayed: true, Broken: true, Explicit: true,
-		Steps: []Step{before, startsBy(mon.decl)}}, ""
+		Steps: []Step{before, startsBy(mon.decl)}}, false, ""
 }
 
 // failing is the verifier's obligation that b breaks.
@@ -978,8 +978,10 @@ func (x *explorer) take(a action) (next bool, why string) {
 		switch rec := recover().(type) {
 		case nil:
 		case *bugError: // the run ends: no next state
-			f := rec.failing()
-			x.failure, next = &failing{f.at, cmp.Or(unhandled, f.what)}, false
+			if !rec.assumed {
+				f := rec.failing()
+				x.failure = &failing{f.at, cmp.Or(unhandled, f.what)}
+			}
 		case replayStop:
 			why = string(rec)
 		case proofOnly:

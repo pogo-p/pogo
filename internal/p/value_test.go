@@ -2,6 +2,7 @@ package p
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -43,6 +44,79 @@ func TestEqualIgnoresInsertionOrder(t *testing.T) {
 	outer.Add(a)
 	if !outer.Has(b) {
 		t.Fatal("nested set key")
+	}
+}
+
+// sameKey, which finds a key in a list, agrees with mapKey, which finds it in an index.
+func TestSameKey(t *testing.T) {
+	e, set := &EnumDecl{Name: "E", Elems: []string{"A", "B"}}, func(vs ...Value) *SetV {
+		s := &SetV{}
+		for _, v := range vs {
+			s.Add(v)
+		}
+		return s
+	}
+	many, back := &MapV{}, &MapV{}
+	for i := range 2 * fewKeys {
+		many.Put(IntV(i), StrV("v"))
+		back.Put(IntV(2*fewKeys-1-i), StrV("v"))
+	}
+	scalars := []Value{Null, IntV(1), IntV(2), BoolV(true), BoolV(false), StrV("1"), StrV("halt"), EventV("halt"), MachineV{ID: 1, Name: "M"},
+		MachineV{ID: 1, Name: "N"}, MachineV{ID: 2, Name: "M"}, EnumV{e, 0}, EnumV{e, 1}, FloatV(0), FloatV(math.Copysign(0, -1)), FloatV(1),
+		FloatV(math.NaN())}
+	vs := slices.Concat(scalars, []Value{&SeqV{}, &SetV{}, &MapV{}, tup(), many, back, set(IntV(1), IntV(2)), set(IntV(2), IntV(1)), set(IntV(1))})
+	for _, v := range scalars {
+		vs = append(vs, tup(v), tup(v), tup(v, v), &TupleV{Names: []string{"a"}, Elems: []Value{v}}, &TupleV{Names: []string{"b"}, Elems: []Value{v}},
+			&SeqV{Elems: []Value{v}}, tup(set(v, IntV(7))), tup(set(IntV(7), v)))
+	}
+	for _, a := range vs {
+		for _, b := range vs {
+			if got, want := sameKey(a, b), mapKey(a) == mapKey(b); got != want {
+				t.Errorf("sameKey(%T %v, %T %v) = %v, but their keys say %v", a, a, b, b, got, want)
+			}
+		}
+	}
+}
+
+// A set or map is the same whether it finds its keys in a list or, past fewKeys, in an index.
+func TestKeysListedOrIndexed(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a test's keys
+	m, keys, vals := &MapV{}, []Value{}, []Value{}
+	for i := range 20000 {
+		n := rng.IntN(3 * fewKeys)
+		if i%1000 < 500 { // shrink below fewKeys again
+			n = rng.IntN(fewKeys)
+		}
+		k := tup(IntV(n))
+		find := func() int { return slices.IndexFunc(keys, func(o Value) bool { return Equal(o, k) }) }
+		at := find()
+		switch rng.IntN(5) {
+		case 0, 1:
+			if m.Put(k, IntV(i)); at < 0 {
+				keys, vals = append(keys, k), append(vals, IntV(i))
+			} else {
+				vals[at] = IntV(i)
+			}
+		case 2, 3:
+			if m.Remove(k); at >= 0 {
+				keys, vals = slices.Delete(keys, at, at+1), slices.Delete(vals, at, at+1)
+			}
+		default:
+			m = mutable(Copy(m)).(*MapV)
+		}
+		if !slices.EqualFunc(m.Keys(), keys, Equal) || !slices.Equal(m.Vals(), vals) {
+			t.Fatalf("step %d: %v, not %v to %v", i, m, keys, vals)
+		}
+		if at = find(); at >= 0 {
+			if v, ok := m.Get(k); !ok || v != vals[at] {
+				t.Fatalf("step %d: %v at %v is %v, %v", i, m, k, v, ok)
+			}
+		} else if _, ok := m.Get(k); ok {
+			t.Fatalf("step %d: %v has %v", i, m, k)
+		}
+		if len(m.idx) != len(keys) && (m.idx != nil || len(keys) > fewKeys) {
+			t.Fatalf("step %d: %d keys, %d in the index", i, len(keys), len(m.idx))
+		}
 	}
 }
 

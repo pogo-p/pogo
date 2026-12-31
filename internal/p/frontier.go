@@ -481,7 +481,7 @@ func (d *decoder) keys(o *ordered) {
 	if n == 0 {
 		return
 	}
-	o.idx, o.keys = make(map[any]int, n), make([]Value, 0, n)
+	o.reserve(int(n)) //nolint:gosec // it was in memory
 	for range n {
 		o.add(d.value())
 	}

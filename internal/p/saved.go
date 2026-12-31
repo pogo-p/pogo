@@ -53,19 +53,16 @@ func (m *machine) load(s *situation) {
 	m.frames, m.can, m.at = own, 0, 0
 }
 
-// save is r as it is.
-func (r *run) save() *savedRun {
-	s := &savedRun{machines: make([]*situation, 0, len(r.monitors)+len(r.machines)), only: r.only, holder: r.holder, world: r.world,
-		table: r.table}
-	for _, ms := range [][]*machine{r.monitors, r.machines} {
-		for _, m := range ms {
-			s.machines = append(s.machines, m.save())
-		}
+// save makes s, which may have been another state's, r as it is.
+func (r *run) save(s *savedRun) {
+	ms := slices.Grow(s.machines[:0], len(r.monitors)+len(r.machines))
+	for _, m := range r.monitors {
+		ms = append(ms, m.save())
 	}
-	if r.hit != nil {
-		s.hit = append(s.hit, r.hit...)
+	for _, m := range r.machines {
+		ms = append(ms, m.save())
 	}
-	return s
+	*s = savedRun{machines: ms, only: r.only, holder: r.holder, world: r.world, table: r.table, hit: append(s.hit[:0], r.hit...)}
 }
 
 // load makes r what s was, after steps of them.

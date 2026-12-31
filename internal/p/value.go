@@ -304,12 +304,15 @@ func deepCopyAll(vs []Value) []Value {
 	return out
 }
 
-// ordered is an insertion-ordered index of distinct values, shared by SetV (its elements) and MapV (its keys).
+// ordered is an insertion-ordered list of distinct values, shared by SetV (its elements) and MapV (its keys).
 type ordered struct {
-	idx    map[any]int // mapKey(value) -> position in keys
+	idx    map[any]int // mapKey(value) -> position in keys; nil, at any size: find looks at each
 	keys   []Value
 	shared atomic.Bool
 }
+
+// fewKeys is how many keys do without an index: looking at each is as fast, and there is less to copy.
+const fewKeys = 8
 
 // mapKey is v itself for comparable scalars (no allocation) and the canonical key string otherwise.
 func mapKey(v Value) any {
@@ -326,40 +329,94 @@ func mapKey(v Value) any {
 	return b.String()
 }
 
+// sameKey says a and b have the same mapKey.
+func sameKey(a, b Value) bool {
+	switch a := a.(type) {
+	case IntV:
+		b, ok := b.(IntV)
+		return ok && a == b
+	case BoolV, StrV, EventV, NullV, EnumV:
+		return a == b
+	case MachineV:
+		b, ok := b.(MachineV)
+		return ok && a.ID == b.ID
+	case *TupleV:
+		b, ok := b.(*TupleV)
+		return ok && (a == b || slices.Equal(a.Names, b.Names) && slices.EqualFunc(a.Elems, b.Elems, sameKey))
+	case *SeqV:
+		b, ok := b.(*SeqV)
+		return ok && (a == b || slices.EqualFunc(a.Elems, b.Elems, sameKey))
+	case *SetV:
+		b, ok := b.(*SetV)
+		return ok && a.Len() == b.Len() && !slices.ContainsFunc(a.keys, func(k Value) bool { return !b.Has(k) })
+	}
+	return mapKey(a) == mapKey(b) // floats too: -0 isn't 0, and NaN is NaN
+}
+
 func (o *ordered) Len() int { return len(o.keys) }
 
 func (o *ordered) find(v Value) (int, bool) {
-	i, ok := o.idx[mapKey(v)]
-	return i, ok
+	if o.idx != nil {
+		i, ok := o.idx[mapKey(v)]
+		return i, ok
+	}
+	for i, k := range o.keys {
+		if sameKey(k, v) {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // add returns v's position and whether it was new.
 func (o *ordered) add(v Value) (int, bool) {
-	k := mapKey(v)
-	if i, ok := o.idx[k]; ok {
+	n := len(o.keys)
+	if o.idx != nil {
+		k := mapKey(v)
+		if i, ok := o.idx[k]; ok {
+			return i, false
+		}
+		o.idx[k] = n
+	} else if i, ok := o.find(v); ok {
 		return i, false
 	}
-	if o.idx == nil {
-		o.idx = map[any]int{}
-	}
-	o.idx[k] = len(o.keys)
 	o.keys = append(o.keys, v)
-	return len(o.keys) - 1, true
+	if o.idx == nil && len(o.keys) > fewKeys {
+		o.idx = make(map[any]int, len(o.keys))
+		for i, k := range o.keys {
+			o.idx[mapKey(k)] = i
+		}
+	}
+	return n, true
+}
+
+// reserve makes room in o, still empty, for n keys.
+func (o *ordered) reserve(n int) {
+	o.keys = make([]Value, 0, n)
+	if n > fewKeys {
+		o.idx = make(map[any]int, n)
+	}
 }
 
 func (o *ordered) removeAt(i int) {
-	delete(o.idx, mapKey(o.keys[i]))
-	o.keys = slices.Delete(o.keys, i, i+1)
-	for k, j := range o.idx {
-		if j > i {
-			o.idx[k] = j - 1
+	if o.idx != nil {
+		delete(o.idx, mapKey(o.keys[i]))
+		for k, j := range o.idx {
+			if j > i {
+				o.idx[k] = j - 1
+			}
 		}
 	}
+	o.keys = slices.Delete(o.keys, i, i+1)
 }
 
-// clone copies the values with copyAll; their keys are unchanged, so the index is reused.
+// clone copies the values with copyAll; their keys are unchanged, so an index still needed is copied too.
 func (o *ordered) clone(copyAll func([]Value) []Value) ordered {
-	return ordered{idx: maps.Clone(o.idx), keys: copyAll(o.keys)}
+	var idx map[any]int
+	if len(o.keys) > fewKeys {
+		idx = maps.Clone(o.idx)
+	}
+	return ordered{idx: idx, keys: copyAll(o.keys)}
 }
 
 // Add, Put and Remove mutate in place: the caller must hold the only reference (see mutable).

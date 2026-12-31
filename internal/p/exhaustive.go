@@ -34,6 +34,7 @@ type dfs struct {
 	at     int            // scheduling choices reached this run: path[at-1] is the current state
 	buf    []byte         // hashing scratch
 	saves  int            // savedStates; 0: save none, so every run starts afresh; -1, for tests: keep no hashes either
+	spare  []*savedRun    // of states off the path, for the next ones saved
 	reduce bool           // explore one machine where its step is local: see local.go
 	log    *graphLog      // nil: not kept
 	rootAt int            // the steps to this subtree's root, -1 until there
@@ -124,9 +125,24 @@ func (d *dfs) save(r *run) {
 	if d.saves <= 0 || d.path[i].saved != nil {
 		return
 	}
-	d.path[i].saved = r.save()
+	var s *savedRun
+	if n := len(d.spare); n > 0 {
+		s, d.spare = d.spare[n-1], d.spare[:n-1]
+	} else {
+		s = &savedRun{}
+	}
+	r.save(s)
+	d.path[i].saved = s
 	if old := i - d.saves; old > 0 && old%d.saves != 0 {
-		d.path[old].saved = nil
+		d.unsave(&d.path[old])
+	}
+}
+
+// unsave drops what is saved of s: only s has it, so the next state saved takes its room.
+func (d *dfs) unsave(s *pathStep) {
+	if s.saved != nil {
+		clear(s.saved.machines)
+		d.spare, s.saved = append(d.spare, s.saved), nil
 	}
 }
 
@@ -139,6 +155,7 @@ func (d *dfs) drop(k int) {
 		if d.seen != nil && d.seen.ends && s.trailAt > d.handed && s.trailAt >= d.root && (d.acts == nil || !s.owes()) {
 			d.seen.finish(s.fp, i)
 		}
+		d.unsave(s)
 	}
 	clear(d.path[k:])
 	d.path = d.path[:k]

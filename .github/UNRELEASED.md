@@ -8,6 +8,8 @@ such as an install script, has none.
 
 ## Features
 
+- `pogo check`: takes about 5% less time, up to 15% where the program has many small sets and maps.
+
 ## Bug fixes
 
 ## Docs

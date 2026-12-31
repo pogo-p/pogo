@@ -39,8 +39,8 @@ This works because the states have good names. If a rule is hard to write, the m
 
 ## Give the proof its reasons
 
-The rule alone isn't enough for `pogo verify`. Use `--dev` while you write a proof: it gives up sooner. Many `unknown` lines
-come first, cut here; the block to read is this one:
+The rule alone isn't enough for [`pogo verify`](verify.md) (experimental). Use `--dev` while you write a proof: it gives up sooner.
+Many `unknown` lines come first, cut here; the block to read is this one:
 
 ```text
 $ pogo verify --dev examples/p/lock     # with only the rule

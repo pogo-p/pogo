@@ -11,7 +11,7 @@ Small P programs to read, run and break. Each directory is one program.
 
 ```sh
 pogo check -x examples/p/lock     # tries every order for three clients
-pogo verify examples/p/lock       # proves it for any number of clients
+pogo verify examples/p/lock       # proves it for any number of clients (experimental)
 pogo check -x examples/p/payment
 ```
 

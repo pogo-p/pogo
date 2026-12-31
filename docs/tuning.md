@@ -16,7 +16,7 @@ Settings go in [`.pogo.yml`](config.md), or `--set key=value` for one run.
 2. When it passes: `pogo check -x`. If it says `proven`, that test is done.
 3. If `-x` doesn't finish: random schedules, many more than the default 1,000.
 
-**`pogo verify`**
+**`pogo verify`** (experimental)
 
 1. While you write the proof: `pogo verify --dev --probe`. Add the facts it names, if they are true.
 2. When nothing is unknown: `pogo verify`. Only this verdict counts, as `--dev` cuts the time limits.

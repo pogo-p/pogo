@@ -16,7 +16,7 @@ protocol in Lean, Veil is the closest to pogo.
 | **Windows** | yes | in WSL2 |
 | **Try random orders** | `pogo check` | `#simulate` |
 | **Try every order, for one size** | `pogo check -x` | `#model_check`, which compiles a checker for your model |
-| **Prove it for any size** | `pogo verify` | `#check_invariants` |
+| **Prove it for any size** | `pogo verify` (experimental) | `#check_invariants` |
 | **When automation can't prove it** | add a fact, or change the rule | the same, or prove it by hand in Lean |
 | **Something good happens in the end** | `pogo check`, for a fixed set of machines | `#temporal_check` for a fixed size, and proofs for any size |
 | **You trust** | pogo and its solver, cvc5 | the solver too, unless you turn that off: then Lean checks every step |

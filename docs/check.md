@@ -47,7 +47,7 @@ ok   oneOrder: no bug in 7 states, 5000 schedules (8ms); proven: every schedule 
 - **`tested, not proven`**: the search stopped early or cut some schedules short, so a bug may remain.
 
 `proven` covers this one test, with its number of machines. To prove a rule for any number, use
-[`pogo verify`](verify.md).
+[`pogo verify`](verify.md) (experimental).
 
 `entered 1 of 2 states of the machines; no schedule enters M.T` means that this test never gets a machine there. After `proven` it
 can't. Otherwise the run may just not have come to it. `--coverage` lists them all.

@@ -50,7 +50,7 @@ Peak memory, MB:
 
 ## verify
 
-8 solver processes each, median of three runs. P's time is `p compile` with target PVerifier.
+`pogo verify` is [experimental](verify.md). 8 solver processes each, median of three runs. P's time is `p compile` with target PVerifier.
 
 | Proof | P | pogo | Speedup | P, MB | pogo, MB |
 |---|---:|---:|---:|---:|---:|

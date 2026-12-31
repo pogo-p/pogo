@@ -55,8 +55,8 @@ A `hot` state in a `spec` means "something must still happen", for example that 
 
 ## pogo verify
 
-It prints several blocks for one problem. Look for the first `COUNTEREXAMPLE`: its steps are a bug. If there is none, read the
-first `NOT INDUCTIVE`. The `FAIL` and `unknown` lines above them are often the same problem.
+It is [experimental](verify.md). It prints several blocks for one problem. Look for the first `COUNTEREXAMPLE`: its steps are a bug. If there is
+none, read the first `NOT INDUCTIVE`. The `FAIL` and `unknown` lines above them are often the same problem.
 
 | It says | It means | Next |
 |---|---|---|

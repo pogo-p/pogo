@@ -13,7 +13,7 @@ the system in mathematics. A P program, which is what pogo checks, looks more li
 | **You write** | machines that handle one event at a time | formulas for how the whole state may change |
 | **Messages** | part of the language: each machine has an inbox | you model the network yourself |
 | **Try every order, for one size** | `pogo check -x` | TLC or tlx |
-| **Prove it for any size** | `pogo verify` | TLAPS |
+| **Prove it for any size** | `pogo verify` (experimental) | TLAPS |
 | **A proof is** | the facts that always hold; pogo works out the steps between them | the facts, and the steps too |
 | **Something good happens in the end** | `pogo check`, for a fixed set of machines | TLC, for a fixed size |
 

@@ -14,7 +14,7 @@ work in both, and you can switch back.
 | **Project file** | none needed | `.pproj` |
 | **Try many orders** | `pogo check` | `p check` |
 | **Try every order** | `pogo check -x` | `p check --mode pex` |
-| **Prove for any number of machines** | `pogo verify` | `p compile` with target PVerifier |
+| **Prove for any number of machines** | `pogo verify` (experimental) | `p compile` with target PVerifier |
 | **When a proof fails** | the steps that break the rule, or a state the proof can't rule out; `--probe` suggests a missing fact | the rule that failed |
 | **Foreign functions** | [not run](differences/foreign-functions.md): give them a body in P | C# and Java |
 | **Generated code** | none | C# and Java |

@@ -116,8 +116,8 @@ $ pogo check -x examples/p/seat
 ok   twoUsers: no bug in 33 states, 18 schedules (0s); proven: every schedule explored to its end
 ```
 
-That covers two users. `pogo verify` can prove a rule for any number of them. It takes more work, so keep it for the parts where a rare
-bug would cost you most: [Invariants](invariants.md).
+That covers two users. `pogo verify` (experimental) can prove a rule for any number of them. It takes more work, so keep it for the
+parts where a rare bug would cost you most: [Invariants](invariants.md).
 
 ## Keep the model
 

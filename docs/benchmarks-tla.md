@@ -4,7 +4,7 @@ TLA+ has three main tools, and pogo has a counterpart for each:
 
 | | Searches every state of one small world | Proves it for any size |
 |---|---|---|
-| pogo | `pogo check -x` | `pogo verify` |
+| pogo | `pogo check -x` | `pogo verify` (experimental) |
 | TLA+ | [TLC](https://github.com/tlaplus/tlaplus), [tlx](https://github.com/tlaplus-x/tlx) | [TLAPS](https://github.com/tlaplus/tlapm) |
 
 - **Searching:** on five protocols with the same steps, pogo is at least 7 times faster than TLC. It is faster than tlx on four, and tlx on the

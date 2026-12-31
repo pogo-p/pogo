@@ -1,6 +1,6 @@
 # Verify in detail
 
-Details behind [pogo verify](../verify.md). Start with [how it works](../how-verify-works.md). You don't need them to use it.
+Details behind [pogo verify](../verify.md), which is experimental. Start with [how it works](../how-verify-works.md). You don't need them to use it.
 
 `--dump <dir>` writes each query as a standalone SMT-LIB script. `--cores` reports premises a proof never used and steps
 that never run (unsat cores).

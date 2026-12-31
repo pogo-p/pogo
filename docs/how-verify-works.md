@@ -1,7 +1,7 @@
 # How pogo verify works
 
-`pogo verify` doesn't run your program. It turns each step the program can take into a question, and asks a solver,
-[cvc5](https://cvc5.github.io), whether the step can break a rule. cvc5 is inside the pogo binary.
+`pogo verify`, which is [experimental](verify.md), doesn't run your program. It turns each step the program can take into a
+question, and asks a solver, [cvc5](https://cvc5.github.io), whether the step can break a rule. cvc5 is inside the pogo binary.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/how-verify-dark.svg" />

@@ -793,6 +793,15 @@ Proof { prove T; }
 	}
 }
 
+// TestVerifyEndlessChoices: the explicit search of a loop that only $ ends, endlessly many runs of one step, stops once the proof is
+// done, and at verify.explore-timeout.
+func TestVerifyEndlessChoices(t *testing.T) {
+	runVariants(t, "machine M { start state S { entry { while ($) { } } } }\nProof { prove default; }\n", []variant{
+		{"proved", "", "", vset("explore-timeout=0"), 0, "\nverified: "},
+		{"searched", "", "", vset("strategy=search", "machines=1", "explore-timeout=300ms"), 1, "more than 300ms exploring (verify.explore-timeout)"},
+	})
+}
+
 // TestVerifyExploreTimeout: a queue growing without end stops the explicit search at verify.explore-timeout, which
 // --set overrides, and the report says so.
 func TestVerifyExploreTimeout(t *testing.T) {

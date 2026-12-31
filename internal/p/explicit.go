@@ -769,18 +769,21 @@ func (x *explorer) expandPart(ctx context.Context, worker int, cur, next *level,
 		if !ok {
 			return e
 		}
-		if ctx.Err() != nil {
-			return halt("interrupted")
-		}
-		if why := x.bounds.late(); why != "" {
-			return halt(why)
-		}
 		from := reached{i, x.codec.state(&x.dec, enc, len(x.r.machines)+len(x.r.monitors))}
 		for _, a := range x.actions(from.st) {
 			var path []int // the choices taken, as indexes; bounds their counts
 			var bounds []int
 			var read []bool // whether some run with this path's prefix read the choice
-			for {
+			// a loop that $ ends gives one step endlessly many runs
+			for ran := 0; !stop.Load(); ran++ {
+				if ctx.Err() != nil {
+					return halt("interrupted")
+				}
+				if ran%64 == 0 { // reading the clock takes time too
+					if why := x.bounds.late(); why != "" {
+						return halt(why)
+					}
+				}
 				n := 0
 				moved, why := x.step(from.st, a, func(c int) int {
 					if n == len(path) {

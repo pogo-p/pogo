@@ -15,6 +15,8 @@ such as an install script, has none.
 - `pogo verify`: the search with the solver knows that a machine that halts is done: its traces are replayed, and it finds rules that a
   `halt` taken breaks.
 - `pogo verify`: says "after 1 step", not "after 1 steps".
+- `pogo verify`: ends once all is proved, on Ctrl-C and at `verify.explore-timeout` for a program with a loop that only `$` ends, such as
+  `while ($) { }`.
 
 ## Docs
 

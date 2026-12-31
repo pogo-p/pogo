@@ -68,6 +68,8 @@ such as an install script, has none.
 - `pogo check`: a test's param may be called `started` where its name comes last in the `assume`.
 - `pogo verify`: checks a state's `on null` too, which the proof and the search left out: an assertion that fails there, or a rule that breaks
   after it, could be in a program called "verified".
+- `pogo verify`: no longer stops with an internal error at `old(x)` in a rule about all machines or values, such as a loop's
+  `invariant forall (m: M) :: m != this ==> m.x == old(m.x)`.
 - `pogo check -x`: with `check.fail-on-maxsteps`, a run that is still going at `check.max-steps` is a bug with a trace, not an internal error.
 - `pogo check`: says that it doesn't look at the program's `invariant`s, so that "proven" isn't taken to be about them.
 

@@ -1836,7 +1836,9 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 			if x.entry == nil {
 				panic(unsupported(e.Pos, "old() in a foreach a receive inside resumes"))
 			}
-			return x.expr(x.entry, e.Args[0])
+			entry := *x.entry
+			entry.bound = st.bound // what the quantifiers around it bind
+			return x.expr(&entry, e.Args[0])
 		}
 		return x.callExpr(st, e, nil)
 	case *DefaultExpr:

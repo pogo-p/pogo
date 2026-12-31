@@ -264,6 +264,9 @@ func (fr *frame) waitsFor(ev string) bool {
 	return fr.code.ins[fr.pc].cases.waiting[ev] != nil
 }
 
+// takes is waitsFor with halt, which a machine takes in any receive.
+func (fr *frame) takes(ev string) bool { return ev == haltEvent || fr.waitsFor(ev) }
+
 // receives hands m, waiting in a receive that takes it, event ev, for goOn to go on with: a replay's messages aren't in inboxes.
 func (m *machine) receives(ev event) {
 	m.inbox, m.at = append(m.inbox[:0], ev), 1

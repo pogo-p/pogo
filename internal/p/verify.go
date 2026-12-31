@@ -121,7 +121,7 @@ type Obligation struct {
 	Proof   string // the prove command it belongs to
 	What    string
 	At      Pos    // where it is checked
-	Step    string // the step: "initial states", "M.S entry", "M.S on e", or "M.S" for an unhandled event
+	Step    string // the step: "initial states", "M.S entry", "M.S on e", "M taking a message without a handler", or "M.S" for an unhandled event
 	Verdict Verdict
 	Hint    string `json:",omitempty"` // unproved: the fact that proves it, where known (with Probe, the facts probed)
 	// unknown as the solver rejected its query: the solver's error
@@ -1088,6 +1088,7 @@ func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 	if len(c.premises)+len(c.goals) > 0 {
 		add(everyStep, nil, func(*verifier) *query { return v.hypothesis(c) })
 	}
+	flying := slices.DeleteFunc(slices.Clone(c.goals), func(inv *Invariant) bool { return !readsInflight(inv.Body) })
 	for _, m := range v.s.machines() {
 		for _, s := range m.States {
 			h := &handler{m: m, s: s}
@@ -1103,6 +1104,9 @@ func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 				default:
 				}
 			}
+		}
+		if len(flying) > 0 {
+			add(m.Name+" taking a message without a handler", nil, func(w *verifier) *query { return w.dropped(c, m, flying) })
 		}
 	}
 	for i := 0; i < len(v.s.recvs.list); i++ { // the receives the steps above wait in, and those the resumes do
@@ -1391,6 +1395,44 @@ func (v *verifier) unhandled(c vcmd, m *MachineDecl, s *StateDecl, ev string) *q
 	l := q.fresh(sortLabel, "label")
 	q.oblige(not(enabled(g, m, s, l, isEvent(l, ev), true, nil)), neverReceives(m, s, ev), s.Pos, nil)
 	return q
+}
+
+// dropped checks that goals, all of c's that read inflight, still hold once a machine of kind m takes a message that runs none of its
+// code: one its state ignores, or halt, which a receive takes too. That the machine then stops isn't modelled.
+func (v *verifier) dropped(c vcmd, m *MachineDecl, goals []*Invariant) *query {
+	q := &query{name: c.name + " dropped " + m.Name}
+	pre := v.before(q, c.premises, c.goals)
+	l := q.fresh(sortLabel, "label")
+	r := q.define(sortM, "this", targetOf(l))
+	idle, halts := notWaiting(pre, m, r), isEvent(l, haltEvent)
+	ways := []term{and(not(idle), halts)}
+	for _, s := range m.States {
+		var evs []term
+		for _, ev := range v.s.events() {
+			if runsNothing(s.On[ev], ev) {
+				evs = append(evs, isEvent(l, ev))
+			}
+		}
+		if len(evs) > 0 {
+			ways = append(ways, and(idle, eq(sel(pre.st[m], r), con("s", m.Name, s.Name)), or(evs...)))
+		}
+	}
+	q.assume(and(inFlight(pre, l), kindIs(r, m), not(entering(pre, m, r, nil)), or(ways...)))
+	post := pre.clone()
+	post.recv = store(pre.recv, l, smtTrue)
+	v.assumeAll(q, post, c.premises, premiseAfter)
+	v.obligeAll(q, post, goals, m.Pos)
+	return q
+}
+
+// readsInflight says whether e, or a pure function it calls, tells a message in flight from one taken.
+func readsInflight(e Expr) bool {
+	reads := false
+	inspectPure(e, func(e Expr) {
+		f, ok := e.(*FlyingExpr)
+		reads = reads || ok && !f.Sent
+	})
+	return reads
 }
 
 // neverReceives is the obligation that m in s isn't sent ev, which it doesn't handle.

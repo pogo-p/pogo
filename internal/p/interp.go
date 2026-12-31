@@ -233,7 +233,7 @@ func (m *machine) next() int {
 	}
 	if m.park == receiving {
 		fr := m.frames[len(m.frames)-1]
-		takes = func(e event) bool { return fr.waitsFor(e.name) || e.name == haltEvent }
+		takes = func(e event) bool { return fr.takes(e.name) }
 	}
 	i := slices.IndexFunc(m.inbox[m.passed:], takes)
 	if i < 0 {

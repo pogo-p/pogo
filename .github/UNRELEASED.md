@@ -52,6 +52,8 @@ such as an install script, has none.
   event raised in the start entry sets.
 - `pogo verify`: no longer proves a wrong rule in the middle of a handler, such as `x = 1; assert forall (m: M) :: m.x == 0;`. An `assert`, an
   `assume` or a loop's `invariant` over machines or events read the state as it was before the handler, in a spec too; right ones weren't proved.
+- `pogo verify`: no longer proves that a message is still `inflight` after a state ignored it or it halted the machine. The search
+  takes a `halt` that is sent, too: it called such a rule "model-checked".
 - `pogo check -x`: with `check.fail-on-maxsteps`, a run that is still going at `check.max-steps` is a bug with a trace, not an internal error.
 - `pogo check`: says that it doesn't look at the program's `invariant`s, so that "proven" isn't taken to be about them.
 

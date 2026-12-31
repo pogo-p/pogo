@@ -62,7 +62,8 @@ What each step of [how it works](../how-verify-works.md#from-p-to-a-question) do
    state's entry with its argument) and a unique count. The network is two label sets, `sent` and `received`.
 3. **Split into steps.** One step is one machine taking one in-flight label: an event in a state that handles it,
    or the goto that enters a state. For each prove command pogo builds a query for the initial states and one per
-   (machine, state, event or entry).
+   (machine, state, event or entry). One more per machine takes a message that runs no code, an
+   ignored event or a `halt` that the state doesn't handle: only invariants that read `inflight` can change there.
 4. **Execute symbolically.** Each handler runs over terms, not values. Branches fork the state under path
    conditions and merge with `ite`. Calls inline, a pure function's with a body too, where code calls it. A loop's first `verify.unroll` iterations (default 8), and
    recursion that many calls deep, run exactly, nested loops' together up to (`verify.unroll`+1)² copies of the innermost body (two

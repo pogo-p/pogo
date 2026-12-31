@@ -47,7 +47,7 @@ type waiting struct {
 func (w *waiting) in() bool { return len(w.frames) > 0 }
 
 // takes says the receive takes event ev.
-func (w *waiting) takes(ev string) bool { return w.frames[len(w.frames)-1].waitsFor(ev) }
+func (w *waiting) takes(ev string) bool { return w.frames[len(w.frames)-1].takes(ev) }
 
 // xstate is a concrete state. The search holds the initial one and those being expanded; a level's are encoded.
 type xstate struct {
@@ -968,9 +968,9 @@ func (x *explorer) take(a action) (next bool, why string) {
 		waits := m.park == receiving
 		switch t := m.state.On[ev.name]; {
 		case waits: // actions gives only what its receive takes
-		case t != nil && t.Kind == Defer, t == nil && ev.name == haltEvent:
+		case t != nil && t.Kind == Defer:
 			return false, ""
-		case t == nil: // reacts fails on it, as P does
+		case t == nil && ev.name != haltEvent: // reacts fails on it, as P does
 			unhandled = neverReceives(m.decl, m.state, ev.name)
 		}
 		x.rp.flying = slices.Delete(x.rp.flying, a.at, a.at+1)

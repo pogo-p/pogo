@@ -909,11 +909,19 @@ func (x *exec) observe(st *sstate, ev string, pay term, at Pos) {
 	}
 }
 
+// runsNothing says a state whose transition for ev is t, nil for none, takes ev without running code.
+func runsNothing(t *Trans, ev string) bool {
+	if t == nil {
+		return ev == haltEvent
+	}
+	return t.Kind == Ignore
+}
+
 // raise ends the handler and has the machine take ev in its state at once; nil when every path aborts.
 func (x *exec) raise(st *sstate, ev string, pay term, at Pos) *sstate {
 	t := x.state.On[ev]
 	switch {
-	case t == nil && ev == haltEvent, t != nil && t.Kind == Ignore:
+	case runsNothing(t, ev):
 		return st // halting isn't modelled: the machine may take more, which only adds behaviours
 	case t == nil: // the run fails there; the state stays as it was
 		x.q.assertion(not(st.pc), whatRaised(x.self.Name, ev, x.state.Name), at)

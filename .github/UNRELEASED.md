@@ -12,6 +12,8 @@ such as an install script, has none.
 
 - `pogo verify`: more proofs about maps inside tuples, that ended as unknown.
 - `pogo verify`: the search with the solver finds an assert that fails before an `assume` that doesn't hold in the same step.
+- `pogo verify`: the search with the solver knows that a machine that halts is done: its traces are replayed, and it finds rules that a
+  `halt` taken breaks.
 
 ## Docs
 

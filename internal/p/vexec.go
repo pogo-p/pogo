@@ -437,6 +437,7 @@ type exec struct {
 	frames    []kont              // what runs after the statement being run, innermost last: a receive resumes into them
 	sends     []term              // every label sent, on whichever path
 	gotos     []term              // of them, the gotos
+	halts     []term              // the paths where the machine stops
 	unfolds   map[*PureDecl]int   // pure functions being expanded, and how deep
 	reunfolds int                 // of those expansions, recursive ones
 	escaped   map[escape]*pending // gotos and raises recursion may make, run once the handler ends
@@ -942,7 +943,10 @@ func (x *exec) raise(st *sstate, ev string, pay term, at Pos) *sstate {
 	t := x.state.On[ev]
 	switch {
 	case runsNothing(t, ev):
-		return st // halting isn't modelled: the machine may take more, which only adds behaviours
+		if t == nil {
+			x.halts = append(x.halts, st.pc)
+		}
+		return st // to a proof the machine may take more, which only adds behaviours
 	case t == nil: // the run fails there; the state stays as it was
 		x.q.assertion(not(st.pc), whatRaised(x.self.Name, ev, x.state.Name), at)
 		return st

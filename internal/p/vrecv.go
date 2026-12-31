@@ -207,6 +207,11 @@ func (p *recvPoint) awaits(w term, ev string) term {
 	return p.holds(w)
 }
 
+// always says every receive waiting at p takes ev.
+func (p *recvPoint) always(ev string) bool {
+	return slices.Contains(p.takes, ev) && !slices.Contains(p.some, ev)
+}
+
 func (p *recvPoint) field(n int) string {
 	return sym("wait", p.m.Name, strconv.Itoa(p.k), strconv.Itoa(n))
 }
@@ -452,9 +457,14 @@ func (x *exec) wait(st *sstate, at recvPoint) *sstate {
 	return out
 }
 
-// waiting says label l, of event ev, is in flight to a machine waiting at p.
-func (p *recvPoint) waiting(g *globals, l term, ev string) term {
-	return and(at(g, p.m, p.state, l, isEvent(l, ev)), p.awaits(sel(g.fields[p.m][waitField], targetOf(l)), ev))
+// waiting says label l is in flight to a machine waiting at h.wait, in a receive that takes it: or if h halts, that doesn't.
+func (h handler) waiting(g *globals, l term) term {
+	w := sel(g.fields[h.m][waitField], targetOf(l))
+	takes := h.wait.awaits(w, h.ev)
+	if h.halt {
+		takes = and(h.wait.holds(w), not(takes))
+	}
+	return and(at(g, h.m, h.s, l, isEvent(l, h.ev)), takes)
 }
 
 // resumeAt runs st, waiting in p, on from the case taking ev (with payload pay): its fall-through end; the paths

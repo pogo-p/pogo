@@ -999,7 +999,7 @@ func rests(g *globals, m *MachineDecl, s *StateDecl, r term) term {
 func (h handler) guard(g *globals, l term, gotos []term) term {
 	switch {
 	case h.wait != nil:
-		return h.wait.waiting(g, l, h.ev)
+		return h.waiting(g, l)
 	case h.ev == nullEvent:
 		return and(rests(g, h.m, h.s, targetOf(l)), not(entering(g, h.m, targetOf(l), gotos)))
 	}
@@ -1280,6 +1280,7 @@ type handler struct {
 	s    *StateDecl
 	ev   string
 	wait *recvPoint // resumes the machine waiting here
+	halt bool       // a search's: ev is halt, and stops the machine
 }
 
 // took is what a handler did: the state after (nil when every path aborts), where it is, whether a loop ran as its
@@ -1290,6 +1291,7 @@ type took struct {
 	at           Pos
 	looped       bool
 	sends, gotos []term
+	halts        []term // on which paths the machine stops
 	picks        []pick
 }
 
@@ -1368,7 +1370,7 @@ func (v *verifier) commit(q *query, x *exec, fall *sstate, at Pos, pn int) took 
 	ends = append(ends, x.ended()...)
 	v.runDeeper(q) // before the assumption that the handler ends, which says nothing about these
 	post := x.merge(ends)
-	t := took{at: at, looped: x.looped, sends: x.sends, gotos: x.gotos, picks: slices.Clip(q.picks[pn:])}
+	t := took{at: at, looped: x.looped, sends: x.sends, gotos: x.gotos, halts: x.halts, picks: slices.Clip(q.picks[pn:])}
 	if post != nil {
 		t.post, t.ends = x.stored(post), q.ended(post, x.inlining().cut)
 	}
@@ -1449,14 +1451,20 @@ func (v *verifier) dropped(c vcmd, m *MachineDecl, goals []*Invariant) *query {
 		}
 	}
 	q.assume(and(inFlight(pre, l), kindIs(r, m), not(entering(pre, m, r, nil)), or(ways...)))
-	post := pre.clone()
-	post.recv = store(pre.recv, l, smtTrue)
-	if w, ok := pre.fields[m][waitField]; ok { // halted, it waits no more
-		post.fields[m][waitField] = store(w, r, noWait(m))
-	}
+	post := dropping(pre, m, l, r, v.s.receives(m))
 	v.assumeAll(q, post, c.premises, premiseAfter)
 	v.obligeAll(q, post, goals, m.Pos)
 	return q
+}
+
+// dropping is pre once machine r, of kind m, took label l without running code. If it waited it halts, and waits no more.
+func dropping(pre *globals, m *MachineDecl, l, r term, waited bool) *globals {
+	post := pre.clone()
+	post.recv = store(pre.recv, l, smtTrue)
+	if waited {
+		post.fields[m][waitField] = store(pre.fields[m][waitField], r, noWait(m))
+	}
+	return post
 }
 
 // sends says whether some code of the program may send ev. If none does, it is never in flight.

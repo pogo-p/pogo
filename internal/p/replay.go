@@ -476,6 +476,8 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 		return fmt.Sprintf("the machine is in %s", m.state.Name)
 	}
 	switch waits := m.park == receiving; {
+	case m.park == dead:
+		return "it has halted"
 	case waits && h.wait == nil:
 		return "it waits in a receive"
 	case waits && m.frames[0].code.f == nil:
@@ -508,19 +510,16 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 			return "it takes " + evString(want.ev) + ", which isn't in flight to it"
 		}
 		rp.land(m, i)
-		switch {
-		case h.wait != nil:
-			if !m.frames[len(m.frames)-1].waitsFor(h.ev) {
-				return "it takes " + evString(want.ev) + ", which its receive doesn't"
-			}
-			m.receives(want.ev)
-		case h.s.On[h.ev].Kind != Defer:
+		if h.wait == nil {
 			m.reacts(want.ev, Pos{})
+			break
 		}
+		if !m.frames[len(m.frames)-1].takes(h.ev) {
+			return "it takes " + evString(want.ev) + ", which its receive doesn't"
+		}
+		m.receives(want.ev)
 	}
-	if m.goOn(); m.park == dead {
-		return "the machine halts"
-	}
+	m.goOn()
 	return ""
 }
 

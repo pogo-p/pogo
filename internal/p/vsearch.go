@@ -191,6 +191,7 @@ type unrolling struct {
 	marks       []mark     // per depth: q's declarations, definitions and assumptions so far, and its size
 	sent        []term     // every label sent so far, on whichever path: what each step can take
 	gotos       [][]term   // of them, the gotos into each machine
+	halted      []term     // whether each machine has stopped
 	picks       [][][]pick // per step and handler, what the solver chose in it
 	induction   bool       // its first state is any where the invariants hold, not an initial one
 }
@@ -405,6 +406,7 @@ func (v *verifier) initialWorld(u *unrolling) *globals {
 		q.assume(notWaiting(g, m, r))
 		l := label(r, gotoAct(m, m.Start, arg), intLit(int64(j)))
 		u.sent, u.gotos = append(u.sent, l), append(u.gotos, []term{l})
+		u.halted = append(u.halted, smtFalse)
 		sent = store(sent, l, smtTrue)
 	}
 	for _, sp := range v.s.specs() {
@@ -724,17 +726,23 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 	var picks [][]pick
 	gotos := make([][]term, len(u.kinds))
 	var asserts []target
-	ends := smtTrue
+	ends, halts := smtTrue, v.sends(haltEvent)
 	i := 0
 	for j, m := range u.kinds {
 		r := mref(j)
+		if u.halted[j] != smtFalse {
+			q.assume(implies(u.halted[j], not(eq(targetOf(l), r))))
+		}
 		idle := q.define("Bool", "idle", not(entering(pre, m, r, u.gotos[j])))
 		var hs []handler
+		var stops []term
 		for _, s := range m.States {
 			hs = append(hs, handler{m: m, s: s})
 			for _, ev := range append(v.s.events(), nullEvent) {
 				if t := s.on(ev); t != nil && t.Kind != Defer {
 					hs = append(hs, handler{m: m, s: s, ev: ev})
+				} else if t == nil && ev == haltEvent && halts {
+					hs = append(hs, handler{m: m, s: s, ev: ev, halt: true})
 				}
 			}
 		}
@@ -744,6 +752,9 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 				for ; seen < len(v.s.recvs.list); seen++ {
 					if p := v.s.recvs.list[seen]; p.m == m && p.world == len(v.domain(sortM)) {
 						hs = append(hs, p.resumes()...)
+						if halts && !p.always(haltEvent) {
+							hs = append(hs, handler{m: m, s: p.state, ev: haltEvent, wait: p, halt: true})
+						}
 					}
 				}
 				if k == len(hs) {
@@ -756,12 +767,17 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 			i++
 			hn, on := len(q.hyps), len(q.obs)
 			var t took
-			if h.wait == nil && ev != "" && s.on(ev).Kind == Ignore {
-				t.post, t.ends = pre.clone(), smtTrue
-				t.post.recv = store(pre.recv, l, smtTrue)
+			if h.halt || h.wait == nil && ev != "" && s.on(ev).Kind == Ignore {
+				t.post, t.ends = dropping(pre, m, l, r, h.wait != nil), smtTrue
+				if h.halt {
+					t.halts = []term{smtTrue}
+				}
 			} else {
 				t = v.take(q, pre, h, l, r, nil, false)
 				sent, gotos[j] = append(sent, t.sends...), append(gotos[j], t.gotos...)
+			}
+			for _, pc := range t.halts {
+				stops = append(stops, and(chosen, pc))
 			}
 			if first {
 				u.hs = append(u.hs, choice{h, t.looped})
@@ -784,7 +800,7 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 			var guard term
 			switch {
 			case h.wait != nil:
-				guard = and(eq(targetOf(l), r), h.wait.waiting(pre, l, ev))
+				guard = and(eq(targetOf(l), r), h.waiting(pre, l))
 			case ev == nullEvent: // any label to r will do: its start goto is always one
 				guard = and(eq(targetOf(l), r), rests(pre, m, s, r), idle)
 			default:
@@ -796,6 +812,9 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 			q.assume(implies(chosen, guard))
 			opts = append(opts, chosen)
 			posts = append(posts, taken{chosen, t.post})
+		}
+		if len(stops) > 0 {
+			u.halted[j] = q.define("Bool", "halted", or(append(stops, u.halted[j])...))
 		}
 	}
 	q.assume(or(opts...))

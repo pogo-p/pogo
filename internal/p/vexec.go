@@ -302,13 +302,20 @@ func (x *exec) index(st *sstate, i, n term, pos Pos) term {
 	return i
 }
 
-// ended assumes that a step's run reaches its end post: a loop's head is where it ends. Of a step that inlining.cut is set
-// for, it returns that instead, as an assert may fail before the assume.
-func (q *query) ended(post *sstate, cut bool) term {
-	if cut {
-		return post.pc
+// ended assumes that a step's run reaches its end post (nil: it never ends): a loop's head is where it ends. Of a step that in.cut is
+// set for, it returns that instead, as an assert may fail before the assume or the loop.
+func (q *query) ended(post *sstate, in *inlining) term {
+	pc := smtFalse
+	if post != nil {
+		pc = post.pc
 	}
-	q.assume(post.pc)
+	if in.ends != nil {
+		q.assume(eq(in.ends, pc))
+	}
+	if in.cut {
+		return pc
+	}
+	q.assume(pc)
 	return smtTrue
 }
 
@@ -323,14 +330,38 @@ type inlining struct {
 	calling  map[*FunDecl]int // functions being inlined, and how deep: calling one again is recursion
 	recursed int              // recursive calls inlined, bounding a call tree's growth
 	copies   int              // how many times the loops being encoded encode their bodies, multiplied
-	cut      bool             // a search's handler has an assume, which ends its run where it doesn't hold
+	looped   bool             // a loop ran as its invariants say, not iteration by iteration
+	cut      bool             // a search's run may stop at an assume or a loop, after an assertion failed
+	ends     term             // that the run ends: behind such a loop, a search counts what fails only then; nil: no loop
 }
+
+func newInlining() *inlining { return &inlining{calling: map[*FunDecl]int{}, copies: 1} }
 
 func (x *exec) inlining() *inlining {
 	if x.in == nil {
-		x.in = &inlining{calling: map[*FunDecl]int{}, copies: 1}
+		x.in = newInlining()
 	}
 	return x.in
+}
+
+// mayStop says that a search's run may come no further than here, an assume or a loop, with an assertion failed before.
+func (x *exec) mayStop() bool {
+	in := x.inlining()
+	in.cut = in.cut || x.q.seeking && slices.ContainsFunc(x.q.obs, func(ob obligation) bool { return ob.program })
+	return in.cut
+}
+
+// summarized is pc behind code that runs as its invariants say, a loop or entries going round, not as it does.
+func (x *exec) summarized(pc term) term {
+	in := x.inlining()
+	x.q.looped, in.looped = true, true
+	if x.mayStop(); !x.q.seeking {
+		return pc
+	}
+	if in.ends == nil {
+		in.ends = x.q.fresh("Bool", "ends")
+	}
+	return and(pc, in.ends)
 }
 
 // must obliges ok where the program runs (not in a proof's expressions): P fails the run where it doesn't hold.
@@ -433,7 +464,6 @@ type exec struct {
 	in        *inlining           // nil until a call: x.inlining()
 	entering  map[*StateDecl]bool // a spec's states whose entries are running: entering one again may never end
 	depth     int                 // recursion depth of the walk, for deeper
-	looped    bool                // a loop ran as its invariants say, not iteration by iteration
 	frames    []kont              // what runs after the statement being run, innermost last: a receive resumes into them
 	sends     []term              // every label sent, on whichever path
 	gotos     []term              // of them, the gotos
@@ -719,8 +749,8 @@ func (x *exec) stmt1(st *sstate, s Stmt) (fall *sstate, exits []exit) {
 		x.assert(st, s)
 	case *AssumeStmt:
 		c := x.expr(st, s.Cond)
-		if x.q.seeking { // the run ends here, maybe after an assert that failed
-			st.pc, x.inlining().cut = x.q.define("Bool", "assumed", and(st.pc, c)), true
+		if x.mayStop() {
+			st.pc = x.q.define("Bool", "assumed", and(st.pc, c))
 		} else {
 			x.q.assume(implies(st.pc, c))
 		}
@@ -1055,8 +1085,7 @@ func (x *exec) specEnter(st *sstate, target *StateDecl, arg term, pos Pos) *ssta
 		return st
 	}
 	if x.entering[target] || x.enough(len(x.entering)) { // entries going round: the spec may end anyhow
-		x.q.looped = true
-		out := st.clone(st.pc)
+		out := st.clone(x.summarized(st.pc))
 		out.g.spec[x.self] = x.q.fresh(sym("S", x.self.Name), "state")
 		for _, v := range slices.Sorted(maps.Keys(out.g.svars[x.self])) {
 			out.g.svars[x.self][v] = x.anyOf(x.v.varTy(x.self, v), x.v.varSort(x.self, v), v)
@@ -1362,8 +1391,7 @@ func (x *exec) anyOf(t *ty, sort, hint string) term {
 
 // havoc is st with everything that code modifying mod may change arbitrary.
 func (x *exec) havoc(st *sstate, mod modified) *sstate {
-	x.looped, x.q.looped = true, true
-	head := st.clone(st.pc)
+	head := st.clone(x.summarized(st.pc))
 	field := func(m *MachineDecl, f string) term { return x.anyOf(x.v.varTy(m, f), x.v.varSort(m, f), f) }
 	fields := head.mfields
 	if x.self.Spec {

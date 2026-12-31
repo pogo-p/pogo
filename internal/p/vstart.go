@@ -15,9 +15,10 @@ func (v *verifier) starting() []*MachineDecl {
 
 // startSpecs is the state after the specs' start entries, run from g, where they fail, and query.ended's.
 func (v *verifier) startSpecs(q *query, g *globals) (after *globals, fails []target, ends term) {
-	st, cut := &sstate{g: g.clone(), pc: smtTrue}, false
+	st, in := &sstate{g: g.clone(), pc: smtTrue}, newInlining()
 	for _, sp := range v.starting() {
-		x := &exec{v: v, q: q, self: sp, state: sp.Start}
+		in.recursed = 0 // each spec has its own
+		x := &exec{v: v, q: q, self: sp, state: sp.Start, in: in}
 		var arg term // P passes null
 		if a := v.s.entryArg(sp.Start); a != nil && nullable(a) {
 			arg = v.s.zero(a, sp.Start.Pos)
@@ -27,7 +28,6 @@ func (v *verifier) startSpecs(q *query, g *globals) (after *globals, fails []tar
 		}
 		on := len(q.obs)
 		st = x.specEnter(st, sp.Start, arg, sp.Start.Pos)
-		cut = cut || x.inlining().cut
 		for _, ob := range q.obs[on:] {
 			if ob.program {
 				fails = append(fails, target{what: ob.what, at: ob.at, viol: not(ob.term), spec: sp})
@@ -38,11 +38,11 @@ func (v *verifier) startSpecs(q *query, g *globals) (after *globals, fails []tar
 		}
 	}
 	v.runDeeper(q) // before the assumption that they end
+	ends = q.ended(st, in)
 	if st == nil { // one never does: nothing follows
-		q.assume(smtFalse)
-		return g, fails, smtTrue
+		return g, fails, ends
 	}
-	return st.g, fails, q.ended(st, cut)
+	return st.g, fails, ends
 }
 
 // startSpecs runs the specs' start entries from the state loaded: the last one run, and how it fails or why it can't be run.

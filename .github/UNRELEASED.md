@@ -19,6 +19,8 @@ such as an install script, has none.
   `while ($) { }`.
 - `pogo verify`: when several asserts of a step can fail, the search with the solver gives each a trace that passes those before it, not one
   marked `NOT REPLAYED`.
+- `pogo verify`: the search with the solver finds an assert that fails before an endless loop in the same step, and confirms a trace through
+  a loop where the interpreter runs it to the same states.
 
 ## Docs
 

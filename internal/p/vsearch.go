@@ -801,9 +801,8 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 				}
 			}
 			q.obs = q.obs[:on]
-			if t.post == nil {
-				q.assume(not(chosen))
-				continue
+			if t.post == nil { // it never ends: no step follows, but an assertion in it may fail
+				t.post = pre
 			}
 			ends = and(ends, implies(chosen, t.ends))
 			var guard term
@@ -1341,7 +1340,7 @@ func (u *unrolling) run(ctx context.Context, bin string, prelude []string, timeo
 					return nil, -1, err
 				}
 			}
-			if len(broken) > 0 && !broken[0].Replayed && !broken[0].Abstract {
+			if len(broken) > 0 && !broken[0].Replayed {
 				again, err := u.withNews(s, d, open, do)
 				if errors.Is(err, smt.ErrOverdue) {
 					return append(out, broken...), d, nil
@@ -1450,11 +1449,11 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 	p := u.v.s.printer(kinds, 1) // as the interpreter numbers them
 	hs := make([]int, d)
 	labels := make([]smt.Sexp, d)
-	abstract := u.startLooped
+	looped := u.startLooped
 	for i := range d {
 		hs[i], _ = strconv.Atoi(vals[len(open)+2*i].String())
 		labels[i] = vals[len(open)+2*i+1]
-		abstract = abstract || u.hs[hs[i]].looped
+		looped = looped || u.hs[hs[i]].looped
 	}
 	var steps []Step
 	raws := make([]*rawState, d+1)
@@ -1506,12 +1505,9 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 			return nil, err
 		}
 	}
-	unplayed := "a step runs a loop as its invariants say"
-	var played *run
-	if !abstract {
-		if played, unplayed, err = u.replay(s, kinds, hs, labels, unstarted, raws); err != nil {
-			return nil, err
-		}
+	played, unplayed, err := u.replay(s, kinds, hs, labels, unstarted, raws)
+	if err != nil {
+		return nil, err
 	}
 	hint := ""
 	if u.induction {
@@ -1522,8 +1518,7 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 		if !isTrue(vals[i]) {
 			continue
 		}
-		c := Counterexample{What: t.what, At: t.at, Machines: n, Steps: steps, Abstract: abstract, Replayed: unplayed == "",
-			Unplayed: unplayed, Hint: hint}
+		c := Counterexample{What: t.what, At: t.at, Machines: n, Steps: steps, Replayed: unplayed == "", Unplayed: unplayed, Hint: hint}
 		if t.spec != nil {
 			lines, flying := unstarted.lines(p)
 			before := Step{InFlight: flying}
@@ -1569,6 +1564,9 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 		case t.inv != nil && unplayed == "":
 			c.Unbroken = broken(played, t.inv, bound)
 			c.Broken = c.Unbroken == ""
+		}
+		if looped && !c.Broken && (t.inv == nil || !c.Replayed) { // a loop's rest is as its invariants say, not as it runs
+			c.Abstract, c.Replayed, c.Unplayed, c.Unbroken, c.Overtakes = true, false, "a step runs a loop as its invariants say", "", ""
 		}
 		if out = append(out, c); t.inv == nil {
 			break

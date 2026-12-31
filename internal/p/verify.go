@@ -1370,9 +1370,12 @@ func (v *verifier) commit(q *query, x *exec, fall *sstate, at Pos, pn int) took 
 	ends = append(ends, x.ended()...)
 	v.runDeeper(q) // before the assumption that the handler ends, which says nothing about these
 	post := x.merge(ends)
-	t := took{at: at, looped: x.looped, sends: x.sends, gotos: x.gotos, halts: x.halts, picks: slices.Clip(q.picks[pn:])}
+	t := took{at: at, looped: x.inlining().looped, sends: x.sends, gotos: x.gotos, halts: x.halts, picks: slices.Clip(q.picks[pn:])}
 	if post != nil {
-		t.post, t.ends = x.stored(post), q.ended(post, x.inlining().cut)
+		t.post = x.stored(post)
+	}
+	if post != nil || q.seeking {
+		t.ends = q.ended(post, x.inlining())
 	}
 	return t
 }

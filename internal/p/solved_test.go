@@ -59,3 +59,29 @@ func TestSolvedSeveralFail(t *testing.T) {
 		})
 	}
 }
+
+// TestSolvedEndless: an assertion before a loop that may never end has a trace, and a trace through a loop is confirmed where the
+// interpreter runs it.
+func TestSolvedEndless(t *testing.T) {
+	const spin = "while (true) { n = n + 1; }"
+	for name, src := range map[string]string{
+		"before it":                 stepping("assert n > 0; // fails\n" + spin),
+		"in the branch before it":   stepping("if (n > 3) {\nassert n > 5; // fails\n" + spin + "\n}\nassert n > 0; // fails"),
+		"behind it":                 stepping(spin + "\nassert false;"),
+		"in an earlier step":        stepping("send this, eNext;\n" + spin + "\n}\nfun next() {\nassert false;"),
+		"in a later step":           stepping("send this, eNext;\n}\nfun next() {\nassert n > 0; // fails\n" + spin),
+		"in a function":             stepping("assert n > 0; // fails\nmore();\n}\nfun more() {\n" + spin),
+		"in recursion":              stepping("assert n > 0; // fails\nmore();\n}\nfun more() {\nmore();"),
+		"between two":               stepping("if (n > 3) {\n" + spin + "\n}\nassert n > 0; // fails\n" + spin),
+		"beside one":                stepping("if (n > 3) {\n" + spin + "\n} else {\nassert n > 0; // fails\n" + spin + "\n}"),
+		"in a loop that ends":       stepping("while (i < 2) {\nassert n > i; // fails\nassert n != 7; // fails\ni = i + 1;\n}"),
+		"before a loop of any size": stepping("assert n > 0; // fails\nwhile (i < n) { i = i + 1; }"),
+		"in a spec's start": "event e;\nspec A observes e { start state S { entry {\nassert false; // fails\nwhile (true) { }\n} } }\n" +
+			"machine M { start state S { entry { send this, e; } ignore e; } }\nProof { prove default; }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			solves(t, src)
+		})
+	}
+}

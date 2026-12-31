@@ -809,6 +809,21 @@ func TestVerifySeveralFail(t *testing.T) {
 	})
 }
 
+// TestVerifyBeforeEndlessLoop: an assert that fails before an endless loop has a trace, which the interpreter confirms; one past a
+// loop of any size, whose invariants don't say that i is even, may not be reachable.
+func TestVerifyBeforeEndlessLoop(t *testing.T) {
+	flags := vset("strategy=search", "machines=1", "explore=0")
+	runVariants(t, "machine M { var n: int; start state S { entry { var i: int; assert n > 0; while (true) { } } } }\nProof { prove default; }\n", []variant{
+		{"endless", "", "", flags, 1, "replayed: the interpreter runs these steps to the same states, and the last one fails"},
+		{"past any size", "assert n > 0; while (true) { }", "while (i < n) { i = i + 2; } assert i != 101;", flags, 1,
+			"a step ran a loop as its invariants say: the trace may not be reachable"},
+	})
+	runVariants(t, "event e: int;\nspec A observes e { start state S { on e do (n: int) { var i: int; while (i < n) { i = i + 2; } assert i != 101; } } }\n"+
+		"machine M { var n: int; start state S { entry { send this, e, n; } ignore e; } }\nProof { prove default; }\n", []variant{
+		{"in a spec", "", "", flags, 1, "a step ran a loop as its invariants say: the trace may not be reachable"},
+	})
+}
+
 // TestVerifyExploreTimeout: a queue growing without end stops the explicit search at verify.explore-timeout, which
 // --set overrides, and the report says so.
 func TestVerifyExploreTimeout(t *testing.T) {

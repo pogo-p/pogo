@@ -342,7 +342,9 @@ With no fact missing, a true obligation can still time out:
 
 Seqs are SMT-LIB datatypes (above), strings SMT strings, floats IEEE doubles rounding to nearest even; integer `/` and
 `%` truncate toward zero and fail on zero, as Go's do. An any value is a datatype: null, or a value of one of the sorts
-wrapped in it; `as` checks the wrapped sort as P's cast does, and collections convert element by element.
+wrapped in it; `as` checks the wrapped sort as P's cast does, and collections convert element by element. What a program
+casts out of one is a value it can hold: an event is no message, and a seq is well formed. A search's initial states have
+any values of all those sorts, but no collection or tuple in an any that is itself inside an any's value.
 
 A `while` whose body may wait or leave the handler runs its first iteration from the state it starts in. Other
 iterations run as their invariants say: they hold on entry and after an arbitrary iteration, and the loop ends where

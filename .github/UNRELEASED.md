@@ -20,6 +20,8 @@ such as an install script, has none.
   `forall (x: T, y: T) :: x != null && y != null ==> x == y`, instead of stopping at `the solver gave up on an initial state`.
 - `pogo verify`: a crash of the solver on one query no longer ends the run with `solver exited (signal: segmentation fault)` or
   `write |1: broken pipe`. The query is asked in another way, or reported as unknown with the crash.
+- `pogo verify`: a value cast from `any` is one that a program can hold: an event is no message, and a seq's length isn't negative. True
+  asserts about one weren't proved, and some were refuted with a trace that no run has.
 
 ## Docs
 

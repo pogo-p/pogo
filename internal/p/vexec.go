@@ -1773,6 +1773,11 @@ type readAs struct {
 // formed assumes v, read out of a collection, tuple or machine, is one a program can hold, which nothing says of a value in a
 // map of seqs. After a recast, only on st's paths: one that isn't run may give any machine.
 func (x *exec) formed(st *sstate, t *ty, v term, pos Pos) {
+	x.formedBy(st, t, v, func(held bool) term { return x.v.typed(t, v, held, pos) })
+}
+
+// formedBy is formed with the rule that says so.
+func (x *exec) formedBy(st *sstate, t *ty, v term, rule func(held bool) term) {
 	if t == nil || x.q.binders > 0 || len(v.free) > 0 {
 		return
 	}
@@ -1780,11 +1785,11 @@ func (x *exec) formed(st *sstate, t *ty, v term, pos Pos) {
 	if x.q.recast {
 		on = st.pc
 	}
-	read := readAs{v, !x.logical && hasKind(t, kEvent)}
+	read := readAs{v, !x.logical && hasKind(t, kEvent, kAny)}
 	if said, ok := x.q.formed[read]; ok && (said == smtTrue || said == on) {
 		return
 	}
-	if f := x.v.typed(t, v, read.held, pos); f != smtTrue {
+	if f := rule(read.held); f != smtTrue {
 		if x.q.formed == nil {
 			x.q.formed = map[readAs]term{}
 		}
@@ -1818,9 +1823,27 @@ func (v *verifier) typed(t *ty, x term, held bool, pos Pos) term {
 				out = append(out, implies(v.s.has(x, t, r, pos), is))
 			}
 		}
+	case kAny: // the types it wraps are all known once worlds are encoded; of a nested one's, those that boundKeys keeps
+		for _, w := range v.s.anys.list {
+			if t != tyNested || !w.holdsOthers() {
+				out = append(out, v.unwrapped(w, x, held, pos))
+			}
+		}
 	default: // its sort says it all
 	}
 	return and(out...)
+}
+
+// unwrapped says that the value of type t that x, an any, wraps is one a program can hold, and not t's null, as any has its own.
+// If x wraps none, that value is arbitrary, so this rules out no x.
+func (v *verifier) unwrapped(t *ty, x term, held bool, pos Pos) term {
+	_, _, un := v.s.wrap(t, pos)
+	val := app(un, x)
+	f := v.typed(t, val, held, pos)
+	if nullable(t) {
+		f = and(f, not(eq(val, v.s.zero(t, pos))))
+	}
+	return f
 }
 
 func (x *exec) expr1(st *sstate, e Expr) term {
@@ -1945,6 +1968,10 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 			x.q.assertion(implies(st.pc, ok), whatCast(to), e.Pos)
 		}
 		x.kindly(st, val, from, to, e.Pos)
+		if from.kind == kAny && x.sortOf(e.X) != x.sortOf(e) {
+			t := unkinded(to) // a machine's kind is no fact but obliged above, as P doesn't check it
+			x.formedBy(st, t, val, func(held bool) term { return x.v.unwrapped(t, v, held, e.Pos) })
+		}
 		return val
 	case *NewExpr: // every machine exists from the start and runs its own start: a new one is any of its kind
 		args := []Expr{e.Payload} // evaluated for what they do; the start's argument is arbitrary

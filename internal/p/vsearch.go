@@ -89,6 +89,7 @@ type Search struct {
 	// Exhausted: the explicit search visited every state reachable in every world of up to Machines machines, from
 	// every initial state (with Bounded, those whose sets, maps and seqs hold up to Keys elements), checking each step and state
 	Exhausted, Bounded bool
+	Flat               bool     `json:",omitempty"` // with Bounded, an any inside an any's value holds no collection or tuple either
 	Reduced            []string `json:",omitempty"` // worlds SymmetryAuto's probe reduced, with its states per state up to renaming
 	SeqCap             int      `json:",omitempty"` // the trace search skipped runs where a seq outgrew this many elements
 }
@@ -103,7 +104,15 @@ func (s Search) Covered() string {
 	if s.Bounded {
 		out += fmt.Sprintf(" from initial states whose sets, maps and seqs hold up to %d elements", s.Keys)
 	}
-	return out
+	return out + s.flat()
+}
+
+// flat says what Flat leaves out.
+func (s Search) flat() string {
+	if !s.Flat {
+		return ""
+	}
+	return ", with no collection or tuple in an any inside another any"
 }
 
 // Nothing says no world had an initial state, so finding no trace means nothing.
@@ -119,7 +128,7 @@ func (s Search) Uninhabited() string {
 	if s.Bounded {
 		out += fmt.Sprintf(" with up to %d elements in sets, maps and seqs", s.Keys)
 	}
-	return out
+	return out + s.flat()
 }
 
 // Inductive says which steps the search for a counterexample to the induction took, and from what states.
@@ -575,7 +584,8 @@ func (v *verifier) keyBounds() (map[*MachineDecl]map[string]*ty, bool) {
 	return bounds, some
 }
 
-// unbounded says t holds a seq, or a set or map over an unbounded sort, but in a set's or map's key.
+// unbounded says t holds a seq, a set or map over an unbounded sort, or an any that may hold a collection or tuple, but in a
+// set's or map's key.
 func (v *verifier) unbounded(t *ty, pos Pos) bool {
 	switch t.kind {
 	case kSet, kMap:
@@ -587,6 +597,8 @@ func (v *verifier) unbounded(t *ty, pos Pos) bool {
 		return slices.ContainsFunc(t.elems, func(e *ty) bool { return v.unbounded(e, pos) })
 	case kSeq:
 		return true
+	case kAny:
+		return slices.ContainsFunc(v.s.anys.list, (*ty).holdsOthers)
 	default:
 		return false
 	}
@@ -692,6 +704,18 @@ func (v *verifier) boundKeys(q *query, t *ty, x term, pos Pos, path string, asce
 			arr = store(arr, intLit(int64(i)), ite(app("<", intLit(int64(i)), n), e, zero))
 		}
 		q.assume(eq(x, v.s.mkSeq(t, n, arr, pos)))
+	case kAny: // the whole value, as for an option: told only what it holds, cvc5 gives up on blocked states
+		val := anyNull
+		for _, w := range v.s.anys.list {
+			if t == tyNested && w.holdsOthers() { // or this wouldn't end
+				continue
+			}
+			mk, _, _ := v.s.wrap(w, pos)
+			e := q.fresh(v.s.of(w, pos), "held")
+			v.boundKeys(q, w, e, pos, path, ascending, keys)
+			val = ite(q.fresh("Bool", "in"), app(mk, e), val)
+		}
+		q.assume(eq(x, ite(q.fresh("Bool", "none"), anyNull, val))) // null outermost: the solver tries it early
 	default:
 	}
 }
@@ -972,7 +996,8 @@ func (s *worldRace) beaten(w *searching) bool {
 func (v *verifier) search(ctx context.Context, bin string, invs []*Invariant, stuck []stuckStep, asserts bool,
 	never map[failing]bool, o VerifyOptions, xs []explored, b board) (out []Counterexample, sr Search, err error) {
 	_, bounded := v.keyBounds()
-	sr = Search{Depth: o.Depth, Machines: o.Machines, Messages: o.Messages, Keys: v.keys, Bounded: bounded}
+	sr = Search{Depth: o.Depth, Machines: o.Machines, Messages: o.Messages, Keys: v.keys, Bounded: bounded,
+		Flat: bounded && slices.ContainsFunc(v.s.anys.list, func(t *ty) bool { return hasKind(t, kAny) })}
 	type result struct {
 		found    []Counterexample
 		unknown  []string

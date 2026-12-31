@@ -59,7 +59,7 @@ type sorts struct {
 	seqs     interned[*ty]         // seq datatypes, by element sort: an element type of each
 	seqOfs   interned[string]      // the functions from SMT seqs of keys to P seqs, by seq number
 	empties  interned[*ty]         // arrays holding a default that isn't a value (a machine's), by element sort
-	anys     interned[string]      // the sorts wrapped in any
+	anys     interned[*ty]         // the types wrapped in any, by sort, unkinded
 	params   interned[string]      // the sorts of the test parameters used, by name
 	recvIn   map[*MachineDecl]bool // machines that may receive
 	recvs    interned[*recvPoint]
@@ -86,10 +86,10 @@ type ctor struct {
 	tuple      *ty          // for a tuple
 	payload    Value        // an event's, by default
 	goTo       bool         // a goto's action
-	some, none bool         // an option's
+	some, none bool         // an option's, or any's
 	seq        bool         // a seq's: its length and elements
-	sels       []string     // a seq's, tuple's or option's selectors: model values holding arrays compare through them
-	is         string       // with sels, the constructor a tester checks first (an option's some); "": the only one
+	sels       []string     // a seq's, tuple's, option's or any's selectors: model values holding arrays compare through them
+	is         string       // with sels, the constructor a tester checks first (an option's some, any's); "": the only one
 }
 
 func newSorts(prog *Program) *sorts {
@@ -295,13 +295,13 @@ func (s *sorts) cast(v term, from, to *ty, pos Pos) (ok, val term) {
 	case fs == ts:
 		return smtTrue, v
 	case to.kind == kAny:
-		mk, _, _ := s.wrap(fs)
+		mk, _, _ := s.wrap(from, pos)
 		if nullable(from) { // its default is null, and stays null in any
 			return smtTrue, ite(eq(v, s.zero(from, pos)), anyNull, app(mk, v))
 		}
 		return smtTrue, app(mk, v)
 	case from.kind == kAny:
-		_, is, un := s.wrap(ts)
+		_, is, un := s.wrap(to, pos)
 		ok, val = app(is, v), app(un, v)
 		if nullable(to) {
 			ok, val = or(ok, eq(v, anyNull)), ite(eq(v, anyNull), s.zero(to, pos), val)
@@ -354,7 +354,7 @@ func (s *sorts) castFn(from, to *ty, pos Pos) (f, ok string) {
 		switch {
 		case s.of(fk, pos) == s.of(tk, pos):
 		case tk.kind == kAny && fk.kind != kNull: // into any: null is any's own, not a wrapped default
-			_, is, un := s.wrap(s.of(fk, pos))
+			_, is, un := s.wrap(fk, pos)
 			has, at = app(is, y), s.toKey(fk, app(un, y), pos)
 			if nullable(fk) {
 				zero := s.zero(fk, pos)
@@ -362,7 +362,7 @@ func (s *sorts) castFn(from, to *ty, pos Pos) (f, ok string) {
 				at = ite(eq(y, anyNull), s.toKey(fk, zero, pos), at)
 			}
 		case fk.kind == kAny && tk.kind != kNull: // out of any: every key of from must hold a value of tk
-			mk, is, _ := s.wrap(s.of(tk, pos))
+			mk, is, _ := s.wrap(tk, pos)
 			v := s.fromKey(tk, y, pos)
 			at = app(mk, v)
 			x := boundVar(sym("x", n))
@@ -444,12 +444,46 @@ func (s *sorts) has(c term, t *ty, k term, pos Pos) term {
 	return sel(c, k)
 }
 
-// wrap is the constructor putting a value of sort v into any, and its tester and accessor.
-func (s *sorts) wrap(v string) (mk, is, un string) {
-	k, _ := s.anys.add(v, v)
+// wrap is the constructor putting a value of type t into any, and its tester and accessor.
+func (s *sorts) wrap(t *ty, pos Pos) (mk, is, un string) {
+	sort := s.of(t, pos)
+	k, ok := s.anys.idx[sort]
+	if !ok {
+		k, _ = s.anys.add(sort, unkinded(t))
+	}
 	s.used.add(sortAny, sortAny)
 	n := strconv.Itoa(k)
 	return sym("any", n), "(_ is " + sym("any", n) + ")", sym("unany", n)
+}
+
+// tyNested is an any inside a value that any wraps.
+var tyNested = &ty{kind: kAny, name: "nested"}
+
+// unkinded is t as any holds it: its machines are of any kind, and any itself in it is nested.
+func unkinded(t *ty) *ty {
+	if t == nil {
+		return nil
+	}
+	switch t.kind {
+	case kPerm:
+		return tyMach
+	case kEvent:
+		return tyEvent
+	case kAny:
+		return tyNested
+	default:
+	}
+	u := *t
+	u.elem, u.key, u.elems = unkinded(t.elem), unkinded(t.key), slices.Clone(t.elems)
+	for i, e := range u.elems {
+		u.elems[i] = unkinded(e)
+	}
+	return &u
+}
+
+// holdsOthers says t is a collection or a tuple.
+func (t *ty) holdsOthers() bool {
+	return t.kind == kSeq || t.kind == kSet || t.kind == kMap || t.kind == kTuple || t.kind == kNamed
 }
 
 func some(v string, x term, s *sorts) term { return app(sym("some", s.optionN(v)), x) }
@@ -699,10 +733,10 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 	if slices.Contains(s.used.list, sortAny) {
 		cs := []string{"(" + anyNull.text + ")"}
 		s.ctors[bare(anyNull.text)] = ctor{none: true}
-		for k, v := range s.anys.list {
+		for k, t := range s.anys.list {
 			n := strconv.Itoa(k)
-			s.ctors[bare(sym("any", n))] = ctor{some: true}
-			cs = append(cs, "("+sym("any", n)+" ("+sym("unany", n)+" "+v+"))")
+			s.ctors[bare(sym("any", n))] = ctor{some: true, sels: []string{sym("unany", n)}, is: sym("any", n)}
+			cs = append(cs, "("+sym("any", n)+" ("+sym("unany", n)+" "+s.of(t, Pos{})+"))")
 		}
 		add(sortAny, cs...)
 	}

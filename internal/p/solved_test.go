@@ -149,6 +149,11 @@ func TestSolvedEvent(t *testing.T) {
 		"no message":      event("assert a == eNext || a == eB || a == halt || a == null;\nassert a == eNext || a == halt || a == null; // fails"),
 		"none in a seq":   event("if (sizeof(s) == 1) {\nassert s[0] == eNext || s[0] == eB || s[0] == halt || s[0] == null;\n}"),
 		"none in a tuple": event("assert t.e == eNext || t.e == eB || t.e == halt || t.e == null;"),
+		"none in any":     event("a = x as event;\nassert a == eNext || a == eB || a == halt || a == null;\nassert a == eNext || a == halt || a == null; // fails"),
+		"none in any's seq": event("if (x != null) {\ns = x as seq[event];\nassert sizeof(s) >= 0;\nif (sizeof(s) == 1) {\n" +
+			"assert s[0] == eNext || s[0] == eB || s[0] == halt || s[0] == null;\nassert s[0] != eB; // fails\n}\n}"),
+		"none in any's tuple": event("if (x != null) {\nt = x as (e: event, n: int);\nassert t.e == eNext || t.e == eB || t.e == halt || t.e == null;\n" +
+			"assert t.e != eB; // fails\n}"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

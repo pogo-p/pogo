@@ -17,6 +17,8 @@ such as an install script, has none.
 - `pogo verify`: says "after 1 step", not "after 1 steps".
 - `pogo verify`: ends once all is proved, on Ctrl-C and at `verify.explore-timeout` for a program with a loop that only `$` ends, such as
   `while ($) { }`.
+- `pogo verify`: when several asserts of a step can fail, the search with the solver gives each a trace that passes those before it, not one
+  marked `NOT REPLAYED`.
 
 ## Docs
 

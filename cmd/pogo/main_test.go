@@ -802,6 +802,13 @@ func TestVerifyEndlessChoices(t *testing.T) {
 	})
 }
 
+// TestVerifySeveralFail: the trace to a step's second failing assertion is one that passes the first.
+func TestVerifySeveralFail(t *testing.T) {
+	runVariants(t, "machine M { var n: int; start state S { entry { assert n > 0; assert n > 1; } } }\nProof { prove default; }\n", []variant{
+		{"solved", "", "", vset("strategy=search", "machines=1", "explore=0"), 1, "n = 1\n     1. M(1) enters S\nnot verified"},
+	})
+}
+
 // TestVerifyExploreTimeout: a queue growing without end stops the explicit search at verify.explore-timeout, which
 // --set overrides, and the report says so.
 func TestVerifyExploreTimeout(t *testing.T) {

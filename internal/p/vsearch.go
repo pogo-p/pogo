@@ -160,6 +160,7 @@ type target struct {
 	viol      term // holds in a state where it is broken
 	witnesses []witness
 	spec      *MachineDecl // the one whose start entry it is in
+	inv       *Invariant   // nil: an assertion, and a run that fails it comes to none of the step's later ones
 }
 
 func (t target) key() string { return Counterexample{What: t.what, At: t.at}.key() }
@@ -360,7 +361,7 @@ func (u *unrolling) targetKeys(never map[failing]bool) []string {
 func (u *unrolling) targetsAt(g *globals, invs []*Invariant) []target {
 	var out []target
 	for _, inv := range invs {
-		t := target{what: "invariant " + inv.Name, at: inv.Pos}
+		t := target{what: "invariant " + inv.Name, at: inv.Pos, inv: inv}
 		if bound, quants, _, _ := peel(inv.Body); len(bound) > 0 {
 			guards, core := u.instantiate(g, inv.Body, func(i int) term {
 				sort := u.v.s.of(u.v.s.ty(bound[i].Type), quants[i].Pos)
@@ -1307,9 +1308,12 @@ func (u *unrolling) run(ctx context.Context, bin string, prelude []string, timeo
 		for {
 			var open []target
 			var viols []term
+			past := smtTrue // the run passes the assertions already found to fail
 			for _, t := range ts {
 				if !found[t.key()] {
-					open, viols = append(open, t), append(viols, t.viol)
+					open, viols = append(open, t), append(viols, and(past, t.viol))
+				} else if t.inv == nil {
+					past = and(past, not(t.viol))
 				}
 			}
 			if len(open) == 0 {
@@ -1554,20 +1558,21 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 				}
 			}
 		}
-		inv := u.v.prog.Proofs.InvByName[strings.TrimPrefix(t.what, "invariant ")]
 		switch {
 		case played == nil:
-		case inv == nil && played.replay.fault == "":
+		case t.inv == nil && played.replay.fault == "":
 			c.Unbroken = "the interpreter runs the last step without failing there, so its encoding may be wrong"
-		case inv == nil && strings.HasPrefix(played.replay.fault, t.at.String()+": "):
+		case t.inv == nil && strings.HasPrefix(played.replay.fault, t.at.String()+": "):
 			c.Replayed, c.Unplayed, c.Broken = true, "", true // the run fails where the trace says
-		case inv != nil && played.replay.fault != "":
+		case t.inv != nil && played.replay.fault != "":
 			c.Replayed, c.Unplayed, c.Unbroken = true, "", "the last one fails before the invariant can: "+played.replay.fault
-		case inv != nil && unplayed == "":
-			c.Unbroken = broken(played, inv, bound)
+		case t.inv != nil && unplayed == "":
+			c.Unbroken = broken(played, t.inv, bound)
 			c.Broken = c.Unbroken == ""
 		}
-		out = append(out, c)
+		if out = append(out, c); t.inv == nil {
+			break
+		}
 	}
 	return out, nil
 }

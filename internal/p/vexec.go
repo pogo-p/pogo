@@ -96,7 +96,7 @@ type query struct {
 	keyed   map[term]bool   // the keys seqs described so far
 	sized   map[term]bool   // the collections said empty iff they have no keys
 	counted map[term]bool   // the keys seqs a count reads: said empty for the empty collection
-	formed  map[term]bool   // the seqs read out of collections said well formed
+	formed  map[term]term   // the values read out of collections and tuples said well formed, and on which paths
 	empties map[string]term // an empty set or map per sort, said by a quantifier
 	text    map[term]string // terms printed
 	asserts []string        // hyps' assert commands, printed once the encoding is done: every obligation's script shares them
@@ -104,6 +104,7 @@ type query struct {
 	size    int             // bytes printed into commands, for the guard in grow
 	at      Pos             // the statement being encoded, for grow's error; zero outside statements
 	world   string          // a finite world's machines: what it spells out grows with them, so a term past the bounds is no bug
+	recast  bool            // it takes a machine as one of another kind somewhere
 	seeking bool            // a search's: it looks for runs failing an assert, so asserts aren't assumed past them
 	loops   []loopAt        // the loops without invariants of their own, in encoding order
 	writes  map[term][]term // the keys each array constant defined in it was stored at, for splitting goals
@@ -444,7 +445,7 @@ func (x *exec) keptAt(st *sstate) []term {
 		g.st[x.self] = store(g.st[x.self], x.this, con("s", x.self.Name, to.Name))
 	}
 	for i, inv := range x.kept.invs {
-		out[i] = x.v.holds(x.q, g, inv.Body)
+		out[i] = x.v.holdsOn(x.q, g, st.pc, inv.Body)
 	}
 	return out
 }
@@ -459,8 +460,8 @@ func (x *exec) unknown(e *CallExpr, args []term) term {
 		return x.q.fresh(x.sortOf(e), e.Name)
 	}
 	sorts := make([]string, len(args))
-	for i, a := range e.Args {
-		sorts[i] = x.sortOf(a)
+	for i, p := range e.Pure.Params {
+		sorts[i] = x.v.s.of(x.v.s.ty(p.Type), e.Pos)
 	}
 	return app(x.q.freshFun(sorts, x.sortOf(e), e.Name), args...)
 }
@@ -863,11 +864,12 @@ func (x *exec) eachEvent(st *sstate, e, payload Expr, at Pos, do func(b *sstate,
 		}
 		is := isEvent(v, ev)
 		fits = append(fits, is)
+		b := st.clone(and(st.pc, is))
 		var pay term
 		if want != nil {
-			pay = x.convert(p, pt, want, at)
+			pay = x.convert(b, p, pt, want, at)
 		}
-		outs = append(outs, keep(do(st.clone(and(st.pc, is)), ev, pay))...)
+		outs = append(outs, keep(do(b, ev, pay))...)
 	}
 	isKnown := or(known...)
 	x.must(st, isKnown, whatEvent, at) // null: no event, and P fails
@@ -880,12 +882,6 @@ func (x *exec) eachEvent(st *sstate, e, payload Expr, at Pos, do func(b *sstate,
 // fitsPayload says whether a payload of type from goes with an event whose payload is to, unwrapping or wrapping a
 // one-element tuple as P does.
 func fitsPayload(to, from *ty) bool {
-	single := func(t *ty) *ty {
-		if (t.kind == kTuple || t.kind == kNamed) && len(t.elems) == 1 {
-			return t.elems[0]
-		}
-		return nil
-	}
 	return assignable(to, from) || single(to) != nil && assignable(single(to), from) ||
 		single(from) != nil && assignable(to, single(from))
 }
@@ -940,11 +936,11 @@ func (x *exec) label(st *sstate, to, act term) term {
 }
 
 // passed is payload pay of event ev (nil for none) as type to: no payload passes null, as P does.
-func (x *exec) passed(pay term, ev string, to *ty, pos Pos) term {
+func (x *exec) passed(st *sstate, pay term, ev string, to *ty, pos Pos) term {
 	if pay == nil {
 		return x.null(to, pos)
 	}
-	return x.convert(pay, x.v.s.payload(ev), to, pos)
+	return x.convert(st, pay, x.v.s.payload(ev), to, pos)
 }
 
 // null is null as type t, its default; a type without null has no encoding for it.
@@ -960,12 +956,12 @@ func (x *exec) trans(st *sstate, t *Trans, pay term, ev string, pos Pos) *sstate
 	if t.Kind == Goto {
 		var arg term
 		if a := x.v.s.entryArg(t.Target); a != nil {
-			arg = x.passed(pay, ev, a, pos)
+			arg = x.passed(st, pay, ev, a, pos)
 		}
 		return x.transfer(st, &move{target: t.Target, with: t.Fun, arg: arg, pay: pay, ev: ev}, pos)
 	}
 	if t.Fun != nil {
-		st, _ = x.call(st, t.Fun, x.handlerArgs(t.Fun, pay, ev, pos), pos, dropped)
+		st, _ = x.call(st, t.Fun, x.handlerArgs(st, t.Fun, pay, ev, pos), pos, dropped)
 	}
 	return st
 }
@@ -986,7 +982,7 @@ func (x *exec) moveOn(st *sstate, mv *move, pos Pos) *sstate {
 		after := *mv
 		after.with = nil // ran
 		n := x.push(kont{move: &after})
-		st, _ = x.call(st, mv.with, x.handlerArgs(mv.with, mv.pay, mv.ev, pos), pos, dropped)
+		st, _ = x.call(st, mv.with, x.handlerArgs(st, mv.with, mv.pay, mv.ev, pos), pos, dropped)
 		x.pop(n)
 	}
 	if st != nil {
@@ -1083,7 +1079,7 @@ func (x *exec) as(st *sstate, e Expr, to *ty) term {
 	if to == nil {
 		return x.expr(st, e)
 	}
-	return x.convert(x.expr(st, e), x.v.prog.tys[e], to, e.pos())
+	return x.convert(st, x.expr(st, e), x.v.prog.tys[e], to, e.pos())
 }
 
 // intOp is an integer operator as Go computes it: / and % truncate toward zero, and dividing by zero fails.
@@ -1141,8 +1137,15 @@ func (x *exec) key(st *sstate, e Expr, t *ty) term {
 	return x.v.s.toKey(keyOf(t), x.as(st, e, keyOf(t)), e.pos())
 }
 
-// convert re-encodes v of type from as type to, where P assigns one to the other.
-func (x *exec) convert(v term, from, to *ty, pos Pos) term {
+// convert is v of type from as type to, where P assigns one to the other.
+func (x *exec) convert(st *sstate, v term, from, to *ty, pos Pos) term {
+	val := x.like(v, from, to, pos)
+	x.kindly(st, val, from, to, pos)
+	return val
+}
+
+// like re-encodes v of type from as type to, to compare it with values of that type.
+func (x *exec) like(v term, from, to *ty, pos Pos) term {
 	if from == to {
 		return v
 	}
@@ -1156,6 +1159,7 @@ func (x *exec) to(st *sstate, e *CastExpr) term {
 	v := x.expr(st, e.X)
 	switch {
 	case x.sortOf(e.X) == x.sortOf(e):
+		x.kindly(st, v, from, to, e.Pos)
 		return v
 	case from.kind == kEnum:
 		en := from.enum
@@ -1173,11 +1177,11 @@ func (x *exec) to(st *sstate, e *CastExpr) term {
 }
 
 // handlerArgs passes event ev's payload, encoded as pay, to handler f.
-func (x *exec) handlerArgs(f *FunDecl, pay term, ev string, pos Pos) []term {
+func (x *exec) handlerArgs(st *sstate, f *FunDecl, pay term, ev string, pos Pos) []term {
 	if len(f.Params) != 1 {
 		return nil
 	}
-	return []term{x.passed(pay, ev, x.v.s.ty(f.Params[0].Type), pos)}
+	return []term{x.passed(st, pay, ev, x.v.s.ty(f.Params[0].Type), pos)}
 }
 
 // call inlines f: its parameters are args, its other locals start as their declarations set them. It returns the state after it and
@@ -1505,7 +1509,18 @@ func (u *unrolled) finish(rest *sstate, ex []exit) (*sstate, []exit) {
 // foreach visits each element once; in a finite world, a loop over machines runs exactly.
 func (x *exec) foreach(st *sstate, s *ForeachStmt) (*sstate, []exit) {
 	coll := eachColl(s)
-	return x.eachFrom(st, s, x.q.define(x.sortOf(coll), "coll", x.expr(st, coll)), nil)
+	val := x.q.define(x.sortOf(coll), "coll", x.expr(st, coll))
+	ct, item := x.v.prog.tys[coll], x.v.prog.tys[s.Item]
+	taken := *ct // as what the loop's variable takes its elements for
+	if ct.kind == kMap {
+		taken.key = item
+	} else {
+		taken.elem = item
+	}
+	if x.v.recast(ct, &taken) {
+		x.convert(st, val, ct, &taken, s.Pos)
+	}
+	return x.eachFrom(st, s, val, nil)
 }
 
 // eachColl is the collection s iterates: a map for its keys.
@@ -1576,7 +1591,7 @@ func (x *exec) eachFrom(st *sstate, s *ForeachStmt, collV, start term) (*sstate,
 		cur := st
 		for range unrolls {
 			more := x.q.define("Bool", "more", app("<", start, size))
-			val := x.convert(x.v.s.seqAt(ct, collV, start, s.Pos), ct.elem, x.v.prog.tys[s.Item], s.Pos)
+			val := x.like(x.v.s.seqAt(ct, collV, start, s.Pos), ct.elem, x.v.prog.tys[s.Item], s.Pos)
 			next := x.q.define(sortInt, "index", plus(start, 1))
 			if cur = iterate(cur, more, not(more), val, next); cur == nil {
 				return u.finish(nil, nil)
@@ -1588,7 +1603,7 @@ func (x *exec) eachFrom(st *sstate, s *ForeachStmt, collV, start term) (*sstate,
 		}
 		i := x.q.fresh(sortInt, "index")
 		more := app("<", i, size)
-		val := x.convert(x.v.s.seqAt(ct, collV, i, s.Pos), ct.elem, x.v.prog.tys[s.Item], s.Pos)
+		val := x.like(x.v.s.seqAt(ct, collV, i, s.Pos), ct.elem, x.v.prog.tys[s.Item], s.Pos)
 		x.frames[n].after = plus(i, 1)
 		return u.finish(x.loop(cur, s.Body, x.v.modified(s), s.Item, val, s.Pos, bare, invs, start, i, x.frames[n].after,
 			func(*sstate) (term, term) { return more, not(more) }))
@@ -1620,8 +1635,8 @@ func (x *exec) eachFrom(st *sstate, s *ForeachStmt, collV, start term) (*sstate,
 		item = x.q.fresh(elem, "item")
 		done = x.q.define("Bool", "done", eq(visited, all))
 		more = and(not(done), inCol(collV, item), not(sel(visited, item)))
-		val = x.convert(x.v.s.fromKey(keyOf(ct), item, s.Pos), keyOf(ct), x.v.prog.tys[s.Item], s.Pos)
-		x.formed(x.v.prog.tys[s.Item], val, s.Pos) // an element, as choose's: proofs don't type sets' elements
+		val = x.like(x.v.s.fromKey(keyOf(ct), item, s.Pos), keyOf(ct), x.v.prog.tys[s.Item], s.Pos)
+		x.formed(st, x.v.prog.tys[s.Item], val, s.Pos) // an element, as choose's: proofs don't type sets' elements
 		return done, more, val, item
 	}
 	if start == nil {
@@ -1654,20 +1669,30 @@ func (x *exec) expr(st *sstate, e Expr) term {
 	v := deeper(&x.depth, func() term { return x.expr1(st, e) })
 	switch e.(type) {
 	case *IndexExpr, *TupleIdxExpr, *FieldExpr:
-		x.formed(x.v.prog.tys[e], v, e.pos())
+		x.formed(st, x.v.prog.tys[e], v, e.pos())
 	}
 	return v
 }
 
-// formed assumes v, read out of a collection, tuple or machine, is one a program can hold, as the variables are:
-// every P seq and Node is, but a value in a map of seqs isn't said to be.
-func (x *exec) formed(t *ty, v term, pos Pos) {
-	if t == nil || x.q.binders > 0 || len(v.free) > 0 || x.q.formed[v] {
+// formed assumes v, read out of a collection, tuple or machine, is one a program can hold, which nothing says of a value in a
+// map of seqs. After a recast, only on st's paths: one that isn't run may give any machine.
+func (x *exec) formed(st *sstate, t *ty, v term, pos Pos) {
+	if t == nil || x.q.binders > 0 || len(v.free) > 0 {
+		return
+	}
+	on := smtTrue
+	if x.q.recast {
+		on = st.pc
+	}
+	if said, ok := x.q.formed[v]; ok && (said == smtTrue || said == on) {
 		return
 	}
 	if f := x.v.typed(t, v, pos); f != smtTrue {
-		addTerm(&x.q.formed, v)
-		x.q.assume(f)
+		if x.q.formed == nil {
+			x.q.formed = map[term]term{}
+		}
+		x.q.formed[v] = on
+		x.q.assume(implies(on, f))
 	}
 }
 
@@ -1760,7 +1785,7 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 		t := x.v.prog.tys[e]
 		elems := make([]term, len(e.Elems))
 		for i, el := range e.Elems {
-			elems[i] = x.convert(x.expr(st, el), x.v.prog.tys[el], t.elems[i], el.pos())
+			elems[i] = x.as(st, el, t.elems[i])
 		}
 		return x.v.s.mkTuple(t, elems, e.Pos)
 	case *FieldExpr:
@@ -1819,25 +1844,27 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 		if ok != smtTrue {
 			x.q.assertion(implies(st.pc, ok), whatCast(to), e.Pos)
 		}
+		x.kindly(st, val, from, to, e.Pos)
 		return val
 	case *NewExpr: // every machine exists from the start and runs its own start: a new one is any of its kind
 		args := []Expr{e.Payload} // evaluated for what they do; the start's argument is arbitrary
 		if t, ok := e.Payload.(*TupleExpr); ok && t.Packed {
 			args = t.Elems
 		}
-		var arg term
-		for _, a := range args {
+		vals := make([]term, len(args))
+		for i, a := range args {
 			if a != nil {
-				arg = x.expr(st, a)
+				vals[i] = x.expr(st, a)
 			}
 		}
+		x.startsKindly(st, e, args, vals)
 		r := x.choose(st, sortM, "new", e.Pos)
 		if e.M != nil { // through an interface, any machine
 			x.q.assume(implies(st.pc, kindIs(r, e.M)))
 			pk := &x.q.picks[len(x.q.picks)-1]
 			pk.made = e.M
 			if t := x.v.s.entryArg(e.M.Start); t != nil && len(args) == 1 && args[0] != nil && x.sortOf(args[0]) == x.v.s.of(t, e.Pos) {
-				pk.arg = arg
+				pk.arg = vals[0]
 			}
 		}
 		return r
@@ -1937,11 +1964,11 @@ func (x *exec) binary(st *sstate, e *BinaryExpr) term {
 	var l, r term
 	switch {
 	case e.Op == "in":
-		l, r = x.as(st, e.X, elemOf(tr)), x.expr(st, e.Y)
+		l, r = x.like(x.expr(st, e.X), tl, elemOf(tr), e.X.pos()), x.expr(st, e.Y)
 	case (e.Op == "==" || e.Op == "!=") && assignable(tr, tl): // compared as the wider side's type
-		l, r = x.as(st, e.X, tr), x.expr(st, e.Y)
+		l, r = x.like(x.expr(st, e.X), tl, tr, e.X.pos()), x.expr(st, e.Y)
 	case e.Op == "==" || e.Op == "!=":
-		l, r = x.expr(st, e.X), x.as(st, e.Y, tl)
+		l, r = x.expr(st, e.X), x.like(x.expr(st, e.Y), tr, tl, e.Y.pos())
 	default:
 		l, r = x.expr(st, e.X), x.expr(st, e.Y)
 	}
@@ -2004,7 +2031,7 @@ func (x *exec) asUsed(st *sstate, e Expr, to *ty, kind useKind, lhs Expr) term {
 	if to == nil {
 		return v
 	}
-	return x.convert(v, x.v.prog.tys[e], to, e.pos())
+	return x.convert(st, v, x.v.prog.tys[e], to, e.pos())
 }
 
 func (x *exec) callExpr(st *sstate, e *CallExpr, use *callUse) term {
@@ -2020,9 +2047,20 @@ func (x *exec) callExpr(st *sstate, e *CallExpr, use *callUse) term {
 		}
 		return x.chooseIn(st, e, x.expr(st, a), x.v.prog.tys[a])
 	}
+	var params []Param
+	switch {
+	case e.Pure != nil:
+		params = e.Pure.Params
+	case e.Fun != nil:
+		params = e.Fun.Params
+	}
 	args := make([]term, len(e.Args))
 	for i, a := range e.Args {
-		args[i] = x.expr(st, a)
+		if i < len(params) {
+			args[i] = x.as(st, a, x.v.s.ty(params[i].Type))
+		} else {
+			args[i] = x.expr(st, a)
+		}
 	}
 	switch {
 	case e.Pure != nil && e.Pure.Body != nil: // expanded in the current state, which its body may read
@@ -2049,18 +2087,18 @@ func (x *exec) callExpr(st *sstate, e *CallExpr, use *callUse) term {
 		if again {
 			x.reunfolds--
 		}
-		if len(args) == 0 {
-			return body
+		if len(args) > 0 {
+			body = let(vars, args, body)
 		}
-		return let(vars, args, body)
+		if x.v.recasts(e.Pure) {
+			x.kindly(st, body, nil, x.v.prog.tys[e], e.Pos)
+		}
+		return body
 	case e.Pure != nil:
 		return x.v.pureTerm(e.Pure, args)
 	case e.Fun != nil && e.Fun.Foreign != "":
 		return x.foreign(st, e.Fun, args, e.Pos)
 	case e.Fun != nil:
-		for i, p := range e.Fun.Params {
-			args[i] = x.convert(args[i], x.v.prog.tys[e.Args[i]], x.v.s.ty(p.Type), e.Args[i].pos())
-		}
 		after, ret := x.call(st, e.Fun, args, e.Pos, use)
 		if after == nil { // every path left the handler (x.leaves has them): what follows runs on none
 			st.pc = smtFalse
@@ -2128,7 +2166,7 @@ func (x *exec) chooseIn(st *sstate, e *CallExpr, coll term, t *ty) term {
 		x.q.assume(implies(st.pc, implies(app(">", coll, atom("0")), inRange(c, coll))))
 	default:
 	}
-	x.formed(x.v.prog.tys[e], c, e.Pos) // an element, typed as one a program holds: proofs don't type sets' elements
+	x.formed(st, x.v.prog.tys[e], c, e.Pos) // an element, typed as one a program holds: proofs don't type sets' elements
 	return c
 }
 

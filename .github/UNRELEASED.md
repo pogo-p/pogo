@@ -40,6 +40,9 @@ such as an install script, has none.
   `goto` on its way is an event; the search left it out, so it could call a broken rule "model-checked" or show a trace against a true one.
 - `pogo verify`: no longer stops with an internal error at a call without a result where both the function and an argument wait, such as
   `store(ask());`.
+- `pogo verify`: no longer proves wrong rules about a program where a variable of one machine's type holds another machine, as after `k = n`
+  or `o as K`: that what goes in is such a machine has to be proved.
+- `pogo verify`: a `K` or a tuple passed to a pure function that takes `any` no longer makes every check of the step unknown.
 - `pogo verify`: checks what a `print` shows: a division by zero, an index out of range or a cast that fails there could be in a program
   called "verified".
 - `pogo verify`: no longer warns that "the proof covers no run from P's start" for an init condition on a variable that the handler of an

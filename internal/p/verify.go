@@ -1050,9 +1050,12 @@ func (v *verifier) sanity(sent, count, recv term) term {
 }
 
 // holds evaluates an invariant in a state.
-func (v *verifier) holds(q *query, g *globals, e Expr) term {
+func (v *verifier) holds(q *query, g *globals, e Expr) term { return v.holdsOn(q, g, smtTrue, e) }
+
+// holdsOn is holds in a state that only the paths of pc reach.
+func (v *verifier) holdsOn(q *query, g *globals, pc term, e Expr) term {
 	x := &exec{v: v, q: q, logical: true}
-	return x.expr(&sstate{g: g, pc: smtTrue}, e)
+	return x.expr(&sstate{g: g, pc: pc}, e)
 }
 
 // jobs are a command's queries: the initial states, each step, and for the default command each unhandled event.

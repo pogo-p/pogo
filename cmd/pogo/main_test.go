@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/pogo-p/pogo/internal/config"
 	"github.com/pogo-p/pogo/internal/p"
@@ -1396,6 +1399,141 @@ func TestVerifyLoopKeepsKind(t *testing.T) {
 	}
 }
 
+// TestVerifyMachineKinds: P lets a K variable hold another kind of machine in many ways, and verify, whose proofs take it to
+// hold a K, proves no program that does.
+func TestVerifyMachineKinds(t *testing.T) {
+	const set, handler = "k = new K();", "on eN do (x: N) { assert nn == x || nn != x; }"
+	proof, all := vset("strategy=proof", "timeout=50ms"), []string{"check", "-x"}
+	wrong := func(name, old, with string) []variant {
+		return []variant{{name, old, with, proof, 1, "(P doesn't check it)"}, {name + ", run", old, with, all, 1, "assertion failed"}}
+	}
+	wrongly := func(name, old, with string) []variant {
+		return []variant{{name, old, with, vset("strategy=proof", "timeout=1s"), 1, "M.S entry: assertion (unknown"}, {name + ", run", old, with, all, 1, "assertion failed"}}
+	}
+	right := func(name, old, with string) []variant {
+		return []variant{{name, old, with, vset("strategy=proof", "timeout=5s"), 0, "\nverified: "}, {name + ", run", old, with, all, 0, "proven"}}
+	}
+	runVariants(t, `
+event eGo;
+event eN: N;
+event eK: K;
+event eAny: any;
+event eBoth: (k: K, n: N);
+pure first(t: any): (a: K, b: int) = t as (a: K, b: int);
+pure held(t: any): machine = first(t).a;
+interface IL((k: N, n: N));
+machine N { start state S { ignore eGo, eN, eK, eAny, eBoth; } }
+machine K { start state S { ignore eGo, eN, eK, eAny, eBoth; } }
+machine L { start state S { entry (p: (k: K, n: N)) { assert p.k == default(K) || p.k != p.n; } ignore eGo, eN, eK, eAny, eBoth; } }
+machine M {
+  var nn: N; var kept: K;
+  start state S {
+    entry {
+      var n: N; var k: K; var kk: K; var o: machine; var e: event; var a: any; var at: seq[(a: K, b: int)];
+      var ks: seq[K]; var ns: seq[N]; var sk: set[K]; var sn: set[N];
+      var mk: map[K, int]; var mn: map[N, int]; var dk: map[int, (int, set[K])]; var dn: map[int, (int, set[N])];
+      n = new N(); nn = n; o = n;
+      k = new K();
+      assert k == default(K) || k != n;
+      assert plain(n) == default(K) || plain(n) != n;
+      send this, eN, n;
+    }
+    on eN do (x: N) { assert nn == x || nn != x; }
+    on eK do (x: K) { assert x == default(K) || x != nn; }
+    ignore eGo, eAny, eBoth;
+  }
+  state T { entry (x: K) { assert x == default(K) || x != nn; } ignore eGo, eN, eK, eAny, eBoth; }
+  fun plain(x: N): K { return default(K); }
+  fun same(x: K): K { return x; }
+  fun took(x: K) { assert x == default(K) || x != nn; }
+  fun keep(x: N) { kept = x; }
+}
+spec Told observes eBoth { start state S { on eBoth do (p: (k: K, n: N)) { assert p.k == default(K) || p.k != p.n; } } }
+fun asK(x: N): K { return x; }
+pure wrapped(x: N): K = asK(x);
+pure wrapped2(x: N): K = wrapped(x);
+Proof { prove default; }
+module sys = { M, N, K, L -> IL };
+test tc [main=M]: assert Told in sys;
+`, slices.Concat(
+		right("a K", set, set),
+		right("a K cast back", set, "k = new K(); o = k; k = o as K; a = k; k = a as K; k = o to K;"),
+		right("Ks cast back", set, "k = new K(); ks += (0, k); a = ks; ks = a as seq[K]; mk[k] = 1; a = mk; mk = a as map[K, int]; k = ks[0];"),
+		right("a K passed on", set, "k = new K(); k = same(k); a = (a = k, b = 1); k = first(a).a; new L((k = k, n = n)); send this, eK, k;"),
+		right("a tuple as a pure function's any", set, "k = new K(); k = first((a = k, b = 1)).a;"),
+		right("kinds compared", set, "k = new K(); if (k == n || n == k || n in sk || k in ns) { k = default(K); }"),
+		right("a cast that isn't run", set, "a = (a = n, b = 1); if (false) { k = (a as (a: K, b: int)).a; }"),
+		wrong("assigned", set, "k = n;"),
+		wrong("cast", set, "k = o as K;"),
+		wrong("converted", set, "k = o to K;"),
+		wrong("cast from any", set, "a = n; k = a as K;"),
+		wrong("in a tuple", set, "a = (a = n, b = 1); k = (a as (a: K, b: int)).a;"),
+		wrong("in a seq", set, "ns += (0, n); ks = ns; k = ks[0];"),
+		wrong("in a seq in any", set, "ns += (0, n); a = ns; ks = a as seq[K]; k = ks[0];"),
+		wrong("added to a seq", set, "ks += (0, n); k = ks[0];"),
+		wrong("added to a set", set, "sk += (n); k = choose(sk);"),
+		wrong("a map's key", set, "mk[n] = 1; k = keys(mk)[0];"),
+		wrong("a map's keys", set, "mn[n] = 1; a = mn; mk = a as map[K, int]; k = keys(mk)[0];"),
+		wrong("deep in a map", set, "sn += (n); dn[1] = (2, sn); a = dn; dk = a as map[int, (int, set[K])]; k = choose(dk[1].1);"),
+		wrong("a loop's element", set, "sn += (n); foreach (kk in sn) { k = kk; }"),
+		wrong("an argument", set, "k = same(n);"),
+		wrong("a result", "return default(K);", "return x;"),
+		wrong("a pure function's", set, "a = (a = n, b = 1); k = first(a).a;"),
+		wrong("a pure function's, inside", set, "a = (a = n, b = 1); k = held(a) as K;"),
+		wrong("a goto's argument", set, "goto T, n;"),
+		wrong("a payload", set, "send this, eK, n;"),
+		wrong("an event's payload", set, "e = eK; send this, e, n;"),
+		wrong("a raised payload", set, "raise eK, o as K;"),
+		wrong("a raised payload's handler", "send this, eN, n;\n    }\n    "+handler, "raise eN, n; } on eN do took;"),
+		wrong("a handler's parameter", handler, "on eN do (x: K) { assert x == default(K) || x != nn; }"),
+		wrong("a named handler's parameter", handler, "on eN do took;"),
+		wrong("a transition's parameter", handler, "on eN goto T with (x: K) { assert x == default(K) || x != nn; }"),
+		wrong("a transition's payload", handler, "on eN goto T;"),
+		wrong("a receive's parameter", "send this, eN, n;", "send this, eN, n; receive { case eN: (x: K) { assert x == default(K) || x != nn; } }"),
+		wrong("a received payload", "send this, eN, n;", "send this, eK, n; receive { case eK: (x: K) { assert x == default(K) || x != nn; } }"),
+		right("a K announced", set, "k = new K(); announce eBoth, (k = k, n = n);"),
+		wrong("an announced payload", set, "announce eBoth, (k = n, n = n);"),
+		wrong("a tuple's field", set, "at += (0, (a = k, b = 1)); at[0].a = n; k = at[0].a;"),
+		wrong("a function's variable", set, "keep(n); assert kept == default(K) || kept != nn;"),
+		wrong("a loop over a map's keys", set, "mn[n] = 1; foreach (kk in keys(mn)) { k = kk; }"),
+		[]variant{ // check doesn't run a pure function that calls a fun
+			{"a fun's, in a pure function", set, "k = wrapped(n);", proof, 1, "(P doesn't check it)"},
+			{"a fun's, in a pure function inside", set, "k = wrapped2(n);", proof, 1, "(P doesn't check it)"},
+		},
+		wrong("a new machine's argument", set, "new L((k = n, n = n));"),
+		wrong("through an interface", set, "new IL((k = n, n = n));"),
+	))
+	runVariants(t, `
+machine N { start state S { } }
+machine K { start state S { } }
+machine M { start state S { entry { var a: any; var k: K; a = (a = new N(), b = 1); if (a == 1) { k = (a as (a: K, b: int)).a; } assert false; } } }
+Proof { prove default; }
+test tc [main=M]: { M, N, K };
+`, []variant{
+		{"a cast that isn't run proves nothing", "", "", proof, 1, "assertion (unknown"},
+		{"a cast that isn't run proves nothing, run", "", "", all, 1, "assertion failed"},
+	})
+	runVariants(t, `
+event eX: (a: K, b: int);
+pure only(): M;
+machine N { start state S { } }
+machine K { start state S { } }
+machine M { var t: (a: K, b: int); var n: int; start state S { entry { var a: any; var i: int; a = (a = new N(), b = 1);
+  if (a == 1) { t = a as (a: K, b: int); while (i < n) { i = i + 1; } }
+  assert false; } ignore eX; } }
+spec P observes eX { var t: (a: K, b: int); start state S { on eX do (p: (a: K, b: int)) { t = p; } } }
+init-condition forall (m: M) :: m == only();
+invariant one: forall (m: M) :: m == only();
+invariant kind: only().t.a == default(K) || only().t.a is K;
+invariant told: P.t.a == default(K) || P.t.a is K;
+Proof { prove one, kind, told; prove default using one, kind, told; }
+test tc [main=M]: assert P in { M, N, K };
+`, slices.Concat(
+		wrongly("a rule read in a loop that isn't run proves nothing", "t = a as", "t = a as"),
+		wrongly("a rule read in a loop after an announce that isn't run proves nothing", "t = a as (a: K, b: int);", "announce eX, a as (a: K, b: int);"),
+	))
+}
+
 // TestVerifyLoopChanges: verify counts what a loop or a recursive function changes by a call in a while's condition, a send's
 // target or an assume, and by declaring a variable again.
 func TestVerifyLoopChanges(t *testing.T) {
@@ -1713,21 +1851,29 @@ type variant struct {
 	want           string
 }
 
-// runVariants runs each variant of prog in a temporary directory, where a bug's trace goes.
+// runVariants runs each variant of prog, a few at a time, in a temporary directory, where a bug's trace goes.
 func runVariants(t *testing.T, prog string, vs []variant) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Chdir(dir)
-	for _, v := range vs {
-		src := filepath.Join(dir, strings.ReplaceAll(v.name, " ", "_")+".p")
-		if err := os.WriteFile(src, []byte(strings.Replace(prog, v.old, v.new, 1)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		var out, errb strings.Builder
-		if code := run(t.Context(), append(v.args, src), &out, &errb); code != v.code ||
-			!strings.Contains(out.String()+errb.String(), v.want) {
-			t.Errorf("%s: exit %d: %s%s", v.name, code, out.String(), errb.String())
-		}
+	var g errgroup.Group
+	g.SetLimit(4)
+	for i, v := range vs {
+		g.Go(func() error {
+			src := filepath.Join(dir, strings.ReplaceAll(v.name, " ", "_")+".p")
+			if err := os.WriteFile(src, []byte(strings.Replace(prog, v.old, v.new, 1)), 0o600); err != nil {
+				return err
+			}
+			var out, errb strings.Builder
+			args := slices.Concat(v.args, []string{"--set", fmt.Sprintf("output.dir=pogo-out/%d", i), src})
+			if code := run(t.Context(), args, &out, &errb); code != v.code || !strings.Contains(out.String()+errb.String(), v.want) {
+				t.Errorf("%s: exit %d: %s%s", v.name, code, out.String(), errb.String())
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		t.Fatal(err)
 	}
 }
 

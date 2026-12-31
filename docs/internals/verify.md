@@ -19,7 +19,7 @@ prints the ones that prove it as `hint:` lines (JSON: `hint` on each failure):
   that no machine of a kind is in a state, or that a set or map whose keys an invariant names (`1 in m.pc`) holds no others.
 
 Facts about a handler's locals aren't probed. Their kind needs none: a `Car`-typed local or field that a loop sets is a `Car` or null
-after it, as the type checker guarantees.
+after it, as the proof checks where it is set.
 
 A loop without invariants of its own keeps those of the step that one arbitrary iteration keeps, each checked within
 `verify.keep-timeout` (2s); an obligation unproved after a loop that dropped one prints an `after:` line naming the
@@ -82,9 +82,10 @@ What each step of [how it works](../how-verify-works.md#from-p-to-a-question) do
    invariants and `requires` become obligations along the way, as does every runtime failure P stops a run on: a
    zero divisor, a failed cast, a seq index or insert position out of range, a missing map key, a map insert of a
    key already there, `choose` from nothing, a send to a null machine or of a null event, and a raised event the
-   state doesn't handle. A step is atomic, but in P the receiver of a send may run before the sender's handler ends,
-   so a spec observing an announce or send after a send to another machine in the same step is an obligation too
-   (announce first). Each is checked in every proof command, but one command proving it is enough when that
+   state doesn't handle. So is a value newly typed as a machine's kind: proofs take a `Node` variable to hold a Node or
+   null, and P doesn't check it ([machine kinds](../differences/verify-machine-kinds.md)). A step is atomic, but in P
+   the receiver of a send may run before the sender's handler ends, so a spec observing an announce or send after a send
+   to another machine in the same step is an obligation too (announce first). Each is checked in every proof command, but one command proving it is enough when that
    command's goals hold, so one lemma (a map's domain, a set not empty, a field not null) can rule it out for all.
    Proof expressions (invariants, init conditions) are logic and carry none. `choose(keys(m))` is a key of m, so a map
    not equal to its default has one; an unproved `choose(n)` names the bound it needs (an init condition, for a

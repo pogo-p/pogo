@@ -71,6 +71,7 @@ type sorts struct {
 	lowers   map[Stmt]Stmt       // statements with their calls that may wait taken out
 	temps    int                 // temporaries lowering made
 	mods     map[modKey]modified // what statements may change
+	recasts  map[*PureDecl]bool
 	usesAny  bool
 	usesNull bool
 	foreign  map[string]bool
@@ -877,7 +878,7 @@ func or(xs ...term) term {
 }
 
 func implies(a, b term) term {
-	if a == smtTrue {
+	if a == smtTrue || b == smtTrue {
 		return b
 	}
 	return app("=>", a, b)

@@ -401,7 +401,7 @@ func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 			prm := cs.Fun.Params[0]
 			t := x.v.s.ty(prm.Type)
 			st.lsort[prm.local()] = x.v.s.of(t, p.pos)
-			st.locals[prm.local()] = x.passed(pay, ev, t, p.pos)
+			st.locals[prm.local()] = x.passed(st, pay, ev, t, p.pos)
 		}
 		x.declare(st, cs.Fun.Body)
 		fall, exits = x.stmt(st, cs.Fun.Body)
@@ -456,9 +456,9 @@ func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 				out.locals, out.lsort = c.locals, c.lsort
 				switch c.use.kind {
 				case useAssign:
-					x.assign(out, c.use.lhs, x.convert(ret, x.v.prog.tys[c.use.call], x.v.prog.tys[c.use.lhs], c.use.call.pos()))
+					x.assign(out, c.use.lhs, x.convert(out, ret, x.v.prog.tys[c.use.call], x.v.prog.tys[c.use.lhs], c.use.call.pos()))
 				case useReturn:
-					exits, out = []exit{{st: out, ret: x.convert(ret, x.v.prog.tys[c.use.call], x.retTy(), c.use.call.pos())}}, nil
+					exits, out = []exit{{st: out, ret: x.convert(out, ret, x.v.prog.tys[c.use.call], x.retTy(), c.use.call.pos())}}, nil
 				case useDrop:
 				}
 			}

@@ -204,3 +204,22 @@ func KeptScripts(prog *Program) (scripts [][]string, weaker, checks int, err err
 	}
 	return scripts, weaker, len(cs), nil
 }
+
+// Unknowing is what encoding prog's checks stops with if verify doesn't know which variables function fn of machine m changes
+// from a receive on.
+func Unknowing(prog *Program, m, fn string) (err error) {
+	defer catch(&err)
+	cmds, err := prog.commands(nil)
+	if err != nil {
+		return err
+	}
+	v := &verifier{prog: prog, s: newSorts(prog)}
+	body := prog.MachineByID[m].Funs[fn].Body
+	mod := v.modifiedIn(body, true)
+	mod.fields = nil
+	v.s.mods[modKey{body, true}] = mod
+	for _, c := range cmds {
+		v.jobs(c, nil)
+	}
+	return nil
+}

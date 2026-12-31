@@ -145,3 +145,25 @@ func TestVerifyAcceptsConstructs(t *testing.T) {
 	}
 	staleGaps(t, constructGaps, names)
 }
+
+// TestResumedCallChanges: a call that goes on from a receive in it may change only what verify counts on.
+func TestResumedCallChanges(t *testing.T) {
+	const src = `event eGo;
+machine M {
+  var n: int; var k: int;
+  start state S { entry { k = asks(1); n = k; } ignore eGo; }
+  fun asks(d: int): int { return waits(d) + 1; }
+  fun waits(d: int): int { receive { case eGo: { %s } } return d; }
+}
+Proof { prove default; }
+`
+	for change, want := range map[string]string{"n = n + 1;": "verify missed that n changes here", "print \"no\";": "<nil>"} {
+		prog, err := parse(t, fmt.Sprintf(src, change))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Unknowing(prog, "M", "waits"); !strings.Contains(fmt.Sprint(err), want) {
+			t.Errorf("%s: stops with %v, want %q", change, err, want)
+		}
+	}
+}

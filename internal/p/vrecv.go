@@ -472,6 +472,7 @@ func (h handler) waiting(g *globals, l term) term {
 func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 	w := st.mfields[waitField]
 	st.mfields[waitField] = noWait(p.m)
+	from := st.clone(st.pc) // it has no locals yet
 	locals := make([]map[string]term, len(p.saved))
 	lsorts := make([]map[string]string, len(p.saved))
 	var kept []term
@@ -567,6 +568,7 @@ func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 			}
 			exits = nil
 			if out != nil {
+				x.framed(from, out, x.v.modifiedIn(c.f.Body, true), p.pos)
 				out.locals, out.lsort = c.locals, c.lsort
 				switch c.use.kind {
 				case useAssign:

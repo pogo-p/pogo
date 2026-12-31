@@ -29,6 +29,7 @@ type randomProgram struct {
 	mark  int  // the points so far
 	inits int  // where a world's init conditions start
 	own   bool // each copy of a world is its own boss
+	nulls bool // some states handle the null event
 }
 
 // randomPure is a pure function without a body over the copies: its declaration, conditions that ask it, and statements.
@@ -133,6 +134,15 @@ func (g *randomProgram) state(name, entry string) {
 			g.b.WriteString("}\n")
 		}
 	}
+	switch {
+	case !g.nulls || g.IntN(3) == 0:
+	case g.IntN(3) == 0:
+		fmt.Fprintf(&g.b, "    on null goto %s;\n", g.one("S", "T", "U"))
+	default:
+		g.b.WriteString("    on null do { var dst: machine; var m: machine; m = peer; ")
+		g.stmts(g.depth, g.IntN(2) == 0, true)
+		g.b.WriteString("}\n")
+	}
 	g.b.WriteString("  }\n")
 }
 
@@ -205,7 +215,7 @@ const driver = `event eAt: int; event eTick; machine D { var w: machine; var v: 
 
 // randomWorld is for verify: copies that start knowing themselves and at most one other, so of few initial states.
 func randomWorld(seed uint64, depth int, marks bool) *randomProgram {
-	g := &randomProgram{picker: picker{rand.New(rand.NewPCG(seed, 2))}, depth: depth, marks: marks} //nolint:gosec // a test's programs
+	g := &randomProgram{picker: picker{rand.New(rand.NewPCG(seed, 2))}, depth: depth, marks: marks, nulls: seed%3 == 0} //nolint:gosec // a test's programs
 	g.b.WriteString("event eA: machine; event eB: machine; event eMark: machine; event eDone: machine;\n")
 	once := ""
 	if !marks {

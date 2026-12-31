@@ -317,7 +317,7 @@ func (s *sorts) receives(m *MachineDecl) bool {
 				for _, f := range []*FunDecl{st.Entry, st.Exit} {
 					in = in || f != nil && f.Body != nil && hasReceive(f.Body)
 				}
-				for _, t := range st.On {
+				for _, t := range st.transitions() {
 					in = in || t.Fun != nil && t.Fun.Body != nil && hasReceive(t.Fun.Body)
 				}
 			}

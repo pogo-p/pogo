@@ -718,8 +718,8 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target) {
 		var hs []handler
 		for _, s := range m.States {
 			hs = append(hs, handler{m: m, s: s})
-			for _, ev := range v.s.events() {
-				if t := s.On[ev]; t != nil && t.Kind != Defer {
+			for _, ev := range append(v.s.events(), nullEvent) {
+				if t := s.on(ev); t != nil && t.Kind != Defer {
 					hs = append(hs, handler{m: m, s: s, ev: ev})
 				}
 			}
@@ -742,7 +742,7 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target) {
 			i++
 			hn, on := len(q.hyps), len(q.obs)
 			var t took
-			if h.wait == nil && ev != "" && s.On[ev].Kind == Ignore {
+			if h.wait == nil && ev != "" && s.on(ev).Kind == Ignore {
 				t.post = pre.clone()
 				t.post.recv = store(pre.recv, l, smtTrue)
 			} else {
@@ -766,12 +766,17 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target) {
 				q.assume(not(chosen))
 				continue
 			}
-			guard := and(eq(targetOf(l), r), ready(pre, m, s, l, labelKind(m, s, ev, l)))
+			var guard term
 			switch {
 			case h.wait != nil:
 				guard = and(eq(targetOf(l), r), h.wait.waiting(pre, l, ev))
-			case ev != "":
-				guard = and(guard, idle)
+			case ev == nullEvent: // any label to r will do: its start goto is always one
+				guard = and(eq(targetOf(l), r), rests(pre, m, s, r), idle)
+			default:
+				guard = and(eq(targetOf(l), r), ready(pre, m, s, l, labelKind(m, s, ev, l)))
+				if ev != "" {
+					guard = and(guard, idle)
+				}
 			}
 			q.assume(implies(chosen, guard))
 			opts = append(opts, chosen)
@@ -1425,6 +1430,8 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 				st.Action = who + " in " + h.s.Name + " receives " + p.print(lab.List[2])
 			case h.ev == "":
 				st.Action = who + " enters " + h.s.Name
+			case h.ev == nullEvent:
+				st.Action = nullLine(who, h.s)
 			default:
 				st.Action = who + " in " + h.s.Name + " takes " + p.print(lab.List[2])
 			}

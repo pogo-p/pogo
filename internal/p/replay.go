@@ -143,11 +143,22 @@ func (rp *replaying) land(m *machine, at int) {
 			rp.by[o.n], taken = taken, by
 		}
 	}
-	for _, o := range rp.flying { // on the way to the one taken, P drops what m ignores
-		if by := rp.by[o.n]; o.to == m.id && m.queued(o.ev.name) == Ignore && (by.from != taken.from || by.n < taken.n) {
+	rp.drops(m, func(by origin) bool { return by.from != taken.from || by.n < taken.n })
+}
+
+// drops forgets the messages that m ignores and P came past on the way to the event m takes: it dropped them.
+func (rp *replaying) drops(m *machine, past func(origin) bool) {
+	for _, o := range rp.flying {
+		if o.to == m.id && m.queued(o.ev.name) == Ignore && past(rp.by[o.n]) {
 			delete(rp.by, o.n)
 		}
 	}
+}
+
+// takeNull has m take the null event, which P gives it once it came past its whole inbox.
+func (rp *replaying) takeNull(m *machine) {
+	rp.drops(m, func(origin) bool { return true })
+	m.reacts(nullTaken, Pos{})
 }
 
 // overtakes says which message P gives m before flying[at], as the same machine sent it first; "" if none that it knows of.
@@ -474,7 +485,8 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 	}
 	rp.ran[m.id] = true
 	_, entering := rp.pending[m.id]
-	if h.ev == "" {
+	switch {
+	case h.ev == "":
 		e := rp.pending[m.id]
 		if !entering || e.s != h.s {
 			return "it enters a state no goto took it to"
@@ -482,10 +494,11 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 		delete(rp.pending, m.id)
 		rp.saw(e.arg)
 		m.start(h.s.Entry, e.arg)
-	} else {
-		if entering {
-			return "it takes an event before entering its state"
-		}
+	case entering:
+		return "it takes an event before entering its state"
+	case h.ev == nullEvent:
+		rp.takeNull(m)
+	default:
 		want := message{m.id, event{name: h.ev, payload: Null}, rp.p.count(lab)}
 		if act := lab.List[2]; act.IsList {
 			want.ev.payload = rp.p.value(act.List[1])

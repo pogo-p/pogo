@@ -987,10 +987,19 @@ func at(g *globals, m *MachineDecl, s *StateDecl, l, kind term) term {
 	return and(inFlight(g, l), kindIs(r, m), eq(sel(g.st[m], r), con("s", m.Name, s.Name)), kind)
 }
 
-// guard says h may take label l; gotos are the labels that may move its machine first.
+// rests says machine r, of kind m, is in state s and in no receive.
+func rests(g *globals, m *MachineDecl, s *StateDecl, r term) term {
+	return and(kindIs(r, m), eq(sel(g.st[m], r), con("s", m.Name, s.Name)), notWaiting(g, m, r))
+}
+
+// guard says h may take label l; gotos are the labels that may move its machine first. The null event takes none: l is any label to
+// the machine, and what is in flight to it may not have arrived.
 func (h handler) guard(g *globals, l term, gotos []term) term {
-	if h.wait != nil {
+	switch {
+	case h.wait != nil:
 		return h.wait.waiting(g, l, h.ev)
+	case h.ev == nullEvent:
+		return and(rests(g, h.m, h.s, targetOf(l)), not(entering(g, h.m, targetOf(l), gotos)))
 	}
 	return enabled(g, h.m, h.s, l, labelKind(h.m, h.s, h.ev, l), h.ev != "", gotos)
 }
@@ -1108,13 +1117,13 @@ func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 		for _, s := range m.States {
 			h := &handler{m: m, s: s}
 			add(m.Name+"."+s.Name+" entry", h, func(w *verifier) *query { return w.step(c, *h, all, false) })
-			for _, ev := range v.s.events() {
-				t := s.On[ev]
+			for _, ev := range append(v.s.events(), nullEvent) {
+				t := s.on(ev)
 				switch {
 				case t != nil && (t.Kind == Do || t.Kind == Goto):
 					h := &handler{m: m, s: s, ev: ev}
 					add(m.Name+"."+s.Name+" on "+ev, h, func(w *verifier) *query { return w.step(c, *h, all, false) })
-				case t == nil && c.dflt && ev != haltEvent:
+				case t == nil && c.dflt && ev != haltEvent && ev != nullEvent:
 					add(m.Name+"."+s.Name, nil, func(*verifier) *query { return v.unhandled(c, m, s, ev) })
 				default:
 				}
@@ -1263,7 +1272,7 @@ func labelKind(m *MachineDecl, s *StateDecl, ev string, l term) term {
 	return isEvent(l, ev)
 }
 
-// handler is one way a machine steps: entry into s (ev ""), or taking ev in s.
+// handler is one way a machine steps: entry into s (ev ""), or taking ev, which may be the null event, in s.
 type handler struct {
 	m    *MachineDecl
 	s    *StateDecl
@@ -1286,7 +1295,9 @@ type took struct {
 func (v *verifier) take(q *query, pre *globals, h handler, l, this term, kept []*Invariant, split bool) took {
 	m, s, ev := h.m, h.s, h.ev
 	st := v.load(q, pre, m, this)
-	st.g.recv = store(st.g.recv, l, smtTrue)
+	if ev != nullEvent {
+		st.g.recv = store(st.g.recv, l, smtTrue)
+	}
 	pn := len(q.picks)
 	x := &exec{v: v, q: q, self: m, state: s, this: this, pre: pre}
 	if kept != nil { // a proof's step, its loops recorded even when they keep nothing
@@ -1320,7 +1331,7 @@ func (v *verifier) take(q *query, pre *globals, h handler, l, this term, kept []
 			fall, _ = x.call(st, s.Entry, args, s.Pos, dropped)
 		}
 	default:
-		t := s.On[ev]
+		t := s.on(ev)
 		at = t.Pos
 		fall = x.trans(st, t, payOf(v.s, ev, l), ev, t.Pos)
 	}
@@ -1370,7 +1381,7 @@ func (v *verifier) leavesTo(h handler) *StateDecl {
 	}
 	gotos, fun := map[*StateDecl]bool{}, h.s.Entry
 	if h.ev != "" {
-		t := h.s.On[h.ev]
+		t := h.s.on(h.ev)
 		if fun = t.Fun; t.Kind == Goto {
 			gotos[t.Target] = true
 		}

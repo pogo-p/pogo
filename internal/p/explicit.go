@@ -908,23 +908,32 @@ func (x *explorer) trace(i int, last *action) (steps []Step, overtakes string) {
 	return steps, overtakes
 }
 
-// action is a step a state can take: machine id enters its state, or takes the message at index at in flight.
+// action is a step a state can take: machine id takes the message at index at in flight.
 type action struct {
-	id, at int // at -1: entering
+	id, at int
 }
 
+// What an action's at says when it takes no message.
+const (
+	entersState = -1
+	takesNull   = -2
+)
+
 // actions are the steps from st: a pending entry, else each distinct message in flight to the machine that its receive takes, if
-// it is in one; none if it halted.
+// it is in one, and the null event if it isn't; none if it halted.
 func (x *explorer) actions(st *xstate) []action {
 	var out []action
 	for _, m := range x.r.machines {
 		if g, ok := st.pending[m.id]; ok {
 			if g.s != halted {
-				out = append(out, action{id: m.id, at: -1})
+				out = append(out, action{id: m.id, at: entersState})
 			}
 			continue
 		}
 		wait := &st.ms[m.id-1].wait
+		if !wait.in() && st.ms[m.id-1].state.Null != nil {
+			out = append(out, action{id: m.id, at: takesNull}) // what is in flight to it may not have arrived
+		}
 		for i, msg := range st.flying {
 			if msg.to == m.id && (!wait.in() || wait.takes(msg.ev.name)) &&
 				!slices.ContainsFunc(st.flying[:i], func(o message) bool { return sameContent(o, msg) }) {
@@ -942,14 +951,22 @@ func sameContent(a, b message) bool {
 // describe is what a does from state st, formatted only for traces.
 func (x *explorer) describe(st *xstate, a action) string {
 	m := x.r.machines[a.id-1]
-	if a.at < 0 {
-		return fmt.Sprintf("%s enters %s", m, st.pending[m.id].s.Name)
-	}
 	from, does := &st.ms[a.id-1], "takes"
+	switch a.at {
+	case entersState:
+		return fmt.Sprintf("%s enters %s", m, st.pending[m.id].s.Name)
+	case takesNull:
+		return nullLine(m.String(), from.state)
+	}
 	if from.wait.in() {
 		does = "receives"
 	}
 	return fmt.Sprintf("%s in %s %s %s", m, from.state.Name, does, evString(st.flying[a.at].ev))
+}
+
+// nullLine is a trace's line for who taking the null event in state s.
+func nullLine(who string, s *StateDecl) string {
+	return who + " in " + s.Name + " takes the null event"
 }
 
 // take runs a in the restored state: whether there is a next state (not when the state doesn't handle the message, or
@@ -971,11 +988,14 @@ func (x *explorer) take(a action) (next bool, why string) {
 			panic(rec)
 		}
 	}()
-	if a.at < 0 {
+	switch a.at {
+	case entersState:
 		e := x.rp.pending[m.id]
 		delete(x.rp.pending, m.id)
 		m.start(e.s.Entry, Copy(e.arg)) // the saved states share it
-	} else {
+	case takesNull:
+		x.rp.takeNull(m)
+	default:
 		ev := x.rp.flying[a.at].ev // restore kept from's order
 		waits := m.park == receiving
 		switch t := m.state.On[ev.name]; {

@@ -228,6 +228,14 @@ type StateDecl struct {
 	part        int
 }
 
+// on is what the state does with ev, which may be the null event; nil if it says nothing of it.
+func (s *StateDecl) on(ev string) *Trans {
+	if ev == nullEvent {
+		return s.Null
+	}
+	return s.On[ev]
+}
+
 // transitions is the state's handlers, each once (on e1, e2 shares one), by event with null last.
 func (s *StateDecl) transitions() []*Trans {
 	var out []*Trans

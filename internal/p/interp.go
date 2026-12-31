@@ -164,10 +164,7 @@ func (m *machine) evalStatic(e Expr) (v Value, err error) {
 
 // reaction is what the current state does with ev, raised at raisedAt if raised: Do, Goto or Ignore; nil: it halts.
 func (m *machine) reaction(ev event, raisedAt Pos) *Trans {
-	t := m.state.On[ev.name]
-	if ev.name == nullEvent {
-		t = m.state.Null
-	}
+	t := m.state.on(ev.name)
 	if t == nil {
 		if ev.name == haltEvent {
 			return nil

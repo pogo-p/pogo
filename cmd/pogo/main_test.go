@@ -1911,7 +1911,7 @@ func TestVerifyOvertakes(t *testing.T) {
 	const src = `event eOne; event eTwo; event eGo;
 pure b(): B;
 axiom b() != default(B);
-machine A { start state S { entry { %s } } }
+machine A { var done: bool; start state S { entry { %s done = true; } } }
 machine C { start state S { entry { %s } } }
 machine B { var one: bool; start state S { %s } }
 init-condition forall (x: B) :: x == b() && !x.one;
@@ -1920,6 +1920,7 @@ invariant toB: forall (e: event, m: machine) :: inflight e && e targets m && (e 
 	const one, two, goes = "send b(), eOne;", "send b(), eTwo;", "send b(), eGo;"
 	const takes = "on eOne do { one = true; } on eTwo do { assert one; } ignore eGo;"
 	const waits = "defer eOne, eTwo, halt; on eGo do { receive { case eTwo: { assert one; } %s } }"
+	const nulls = "%s on null do { assume exists (a: A) :: a.done; goto T; } ignore eGo; } state T { " + takes
 	const limit = "search-timeout=1m"
 	for by, args := range map[string][]string{"explored": vset("strategy=search", "machines=2", limit), "solved": vset("strategy=search", "machines=2", limit, "explore=0")} {
 		for _, c := range []struct {
@@ -1939,6 +1940,8 @@ invariant toB: forall (e: event, m: machine) :: inflight e && e targets m && (e 
 			{"in a receive", goes + one + two, "", fmt.Sprintf(waits, "case eOne: { }"), true},
 			{"not of the receive", goes + one + two, "", fmt.Sprintf(waits, ""), false},
 			{"halt in a receive", goes + "send b(), halt;" + two, "", fmt.Sprintf(waits, ""), true},
+			{"dropped before the null event", one + two, "", fmt.Sprintf(nulls, "ignore eOne; defer eTwo;"), false},
+			{"deferred at the null event", one + two, "", fmt.Sprintf(nulls, "defer eOne, eTwo;"), true},
 		} {
 			f := filepath.Join(t.TempDir(), "order.p")
 			write(t, f, fmt.Sprintf(src, c.a, c.c, c.b))

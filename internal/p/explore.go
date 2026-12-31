@@ -161,6 +161,9 @@ func (r *run) notify(ev event) {
 	}
 }
 
+// nullTaken is what a machine gets that takes the null event.
+var nullTaken = event{name: nullEvent, payload: Null}
+
 // dequeue takes the first event the current state doesn't defer, or the null event when there is none.
 func (m *machine) dequeue() event {
 	i := m.at - 1
@@ -173,7 +176,7 @@ func (m *machine) dequeue() event {
 		if m.r.tracing {
 			m.r.log("%s takes the null event in %s", m, m.state.Name)
 		}
-		return event{name: nullEvent, payload: Null}
+		return nullTaken
 	}
 	e := m.take(i)
 	if m.r.tracing {

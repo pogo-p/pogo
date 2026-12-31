@@ -952,6 +952,32 @@ Theorem T {
 }
 Proof { prove T; }
 `, "return r;", "return r + 1;"},
+	{"receive in a call without a result, and in its argument", `
+event ping: (v: int);
+machine M {
+    var got: int;
+    start state A {
+        entry {
+            keep(waitFor());
+            assert got == 14;
+        }
+        ignore ping;
+    }
+    fun waitFor(): int {
+        var r: int;
+        send this, ping, (v = 7,);
+        receive { case ping: (p: (v: int)) { r = p.v; } }
+        return r;
+    }
+    fun keep(first: int) {
+        assert first == 7;
+        send this, ping, (v = 7,);
+        receive { case ping: (p: (v: int)) { got = 2 * p.v; } }
+    }
+}
+Theorem T { invariant p: forall (l: ping) :: inflight l ==> l.v == 7; }
+Proof { prove T; prove default using T; }
+`, "return r;", "return r + 1;"},
 	{"receive in an exit and a with", `
 event ping: (v: int);
 event go;

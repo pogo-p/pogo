@@ -205,6 +205,14 @@ func (l *lowering) slots(ks []*Expr) {
 
 // operands lowers a statement's own expressions.
 func (l *lowering) operands(ops []operand) {
+	if len(ops) == 1 && ops[0].whole {
+		if call, ok := (*ops[0].e).(*CallExpr); ok { // stays whole: without a result, it has no value for a temporary
+			c, args := l.shallow(call)
+			l.slots(args)
+			*ops[0].e = c
+			return
+		}
+	}
 	var ks []*Expr
 	for _, o := range ops {
 		if o.place {

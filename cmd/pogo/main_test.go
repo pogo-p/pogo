@@ -1159,6 +1159,20 @@ test t [main=M]: { M };
 	}
 }
 
+// TestVerifyWaitingArgument: a call without a result may wait, and so may its argument.
+func TestVerifyWaitingArgument(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "wait.p")
+	write(t, src, `event eX;
+machine M { start state S { entry { v(w(1)); } ignore eX; }
+  fun w(d: int): int { send this, eX; receive { case eX: { } } return d; }
+  fun v(d: int) { send this, eX; receive { case eX: { } } } }
+Proof { prove default; }
+`)
+	if out := pogo(t, 0, append(vset("strategy=proof"), src)...); !strings.Contains(out, "\nverified: ") {
+		t.Error(out)
+	}
+}
+
 // TestVerifyReceiveTrace: verify runs a trace that goes on from a receive, and says so.
 func TestVerifyReceiveTrace(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "wait.p")

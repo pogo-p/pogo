@@ -10,10 +10,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pogo-p/pogo/internal/term"
@@ -28,7 +30,7 @@ const (
 	Unknown Result = "unknown"
 )
 
-// Error is the solver's (error "...") reply. cvc5 exits after one, so the Solver is closed with it.
+// Error is the solver's (error "...") reply, or its crash on a query. cvc5 exits after one, so the Solver is closed with it.
 type Error struct{ Msg string }
 
 func (e *Error) Error() string { return "solver: " + e.Msg }
@@ -431,18 +433,40 @@ func (s *Solver) answer() (Sexp, error) {
 	return r, nil
 }
 
-// fail records why the solver stopped answering: cancellation, or its exit with the end of its stderr.
+// fail records why the solver stopped answering: cancellation, or its exit with the end of its stderr. A crash is an
+// Error, as it is the query that does it; not one before the solver said its name, which every query would meet.
 func (s *Solver) fail(err error) error {
 	switch {
 	case s.ctx.Err() != nil:
 		err = s.ctx.Err()
+	case errors.Is(err, syscall.EPIPE), runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(232)): // ERROR_NO_DATA
+		// gone with commands unread: what it still said tells why
+		for {
+			if _, err := s.answer(); err != nil {
+				return err
+			}
+		}
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.ErrClosedPipe):
 		_ = s.cmd.Wait()
-		err = fmt.Errorf("solver exited (%v): %s", s.cmd.ProcessState, term.Printable(strings.TrimSpace(s.stderr.String())))
+		said := fmt.Sprintf("(%v): %s", s.cmd.ProcessState, term.Printable(strings.Join(strings.Fields(s.stderr.String()), " ")))
+		err = errors.New("solver exited " + said)
+		if s.Name != "" && crashed(s.cmd.ProcessState) {
+			err = &Error{Msg: "it crashed " + said}
+		}
 	}
 	s.err = err
 	_ = s.Close()
 	return err
+}
+
+// crashed says whether a process ended by its own fault, rather than being killed.
+func crashed(ps *os.ProcessState) bool {
+	if runtime.GOOS == "windows" { // the exit code is an NTSTATUS error, but Ctrl-C's
+		code := int64(ps.ExitCode())
+		return code >= 0xC0000000 && code != 0xC000013A
+	}
+	ws, ok := ps.Sys().(syscall.WaitStatus)
+	return ok && slices.Contains([]syscall.Signal{syscall.SIGSEGV, syscall.SIGBUS, syscall.SIGABRT, syscall.SIGFPE}, ws.Signal())
 }
 
 // Close asks the solver to exit and kills it if it doesn't within a second.

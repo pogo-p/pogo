@@ -18,6 +18,8 @@ such as an install script, has none.
   was refuted with a trace that no run has.
 - `pogo verify`: the explicit search explores programs with an init condition that only limits an abstract type's values, such as
   `forall (x: T, y: T) :: x != null && y != null ==> x == y`, instead of stopping at `the solver gave up on an initial state`.
+- `pogo verify`: a crash of the solver on one query no longer ends the run with `solver exited (signal: segmentation fault)` or
+  `write |1: broken pipe`. The query is asked in another way, or reported as unknown with the crash.
 
 ## Docs
 

@@ -1868,6 +1868,16 @@ func TestVerifyRejectedQuery(t *testing.T) {
 	}
 }
 
+// TestVerifyCrashedSolver: the solver's crash on one query doesn't end the run.
+func TestVerifyCrashedSolver(t *testing.T) {
+	var out, errb strings.Builder
+	code := run(t.Context(), append(vset("workers=2", "strategy=proof", "timeout=1s"),
+		"../../testdata/pogo/repros/solver-crashes-on-query.p"), &out, &errb)
+	if code != 1 || !strings.Contains(out.String(), "not verified: 6 obligations") || strings.Contains(errb.String(), "exited") {
+		t.Errorf("exit %d: %s%s", code, out.String(), errb.String())
+	}
+}
+
 // TestVerifyNestedLoopsMemory: loops three deep through inlined calls, unrolled 8 times, encode in tens of MB: their
 // obligations share the script before them instead of each holding a copy (some 480 MB).
 func TestVerifyNestedLoopsMemory(t *testing.T) {

@@ -113,6 +113,50 @@ func TestDoMany(t *testing.T) {
 	}
 }
 
+// TestDies: a solver that dies on a query rejects the query if it crashed or said an error, also with commands it hasn't read;
+// one that is killed, or crashes on every start, doesn't.
+func TestDies(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands in for the solver")
+	}
+	const starts = `*:print-success*) echo success;; *:name*) echo '(:name "fake")';; *:version*) echo '(:version "1")';;`
+	long := slices.Repeat([]string{"(assert (= |" + strings.Repeat("x", 4000) + "| 1))"}, 200) // more than a pipe holds
+	for name, c := range map[string]struct {
+		cases    string // what the script does with a line
+		cmds     []string
+		rejected bool
+		want     string
+	}{
+		"a crash":                    {starts + ` *check-sat*) echo oops >&2; kill -SEGV $$;;`, nil, true, "oops"},
+		"an abort":                   {starts + ` *check-sat*) kill -ABRT $$;;`, nil, true, "crashed"},
+		"a crash with more to read":  {starts + ` *assert*) kill -SEGV $$;;`, long, true, "crashed"},
+		"an error with more to read": {starts + ` *assert*) echo '(error "no such thing")'; exit 1;;`, long, true, "no such thing"},
+		"killed":                     {starts + ` *check-sat*) kill -KILL $$;;`, nil, false, "killed"},
+		"stopped by a user":          {starts + ` *check-sat*) kill -TERM $$;;`, nil, false, "terminated"},
+		"an exit":                    {starts + ` *check-sat*) exit 3;;`, nil, false, "exit status 3"},
+		"a crash as it starts":       {`*) kill -SEGV $$;;`, nil, false, "segmentation"},
+	} {
+		t.Run(name, func(t *testing.T) { // not in parallel: another's fork would hold the script open for writing
+			bin := filepath.Join(t.TempDir(), "solver")
+			script := "#!/bin/sh\nwhile read -r line; do case \"$line\" in " + c.cases + " *) echo success;; esac; done\n"
+			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // test
+				t.Fatal(err)
+			}
+			s, err := StartOnce(t.Context(), bin)
+			if err == nil {
+				defer func() { _ = s.Close() }()
+				if err = s.Do(c.cmds...); err == nil {
+					_, err = s.Check()
+				}
+			}
+			var e *Error
+			if errors.As(err, &e) != c.rejected || err == nil || !strings.Contains(strings.ToLower(err.Error()), c.want) {
+				t.Errorf("%v, want rejected %v, %q", err, c.rejected, c.want)
+			}
+		})
+	}
+}
+
 // TestReset: a solver run once takes a second script after Reset, with its models, and nothing of the first.
 func TestReset(t *testing.T) {
 	bin, _, err := Find()

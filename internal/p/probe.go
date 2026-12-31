@@ -190,7 +190,7 @@ func (prog *Program) probe(ctx context.Context, bin string, o VerifyOptions, res
 		pr := &res.Results[ri]
 		for oi := range pr.Obligations {
 			ob := &pr.Obligations[oi]
-			if (ob.Verdict != Unknown && ob.Verdict != Failed) || ob.Hint != "" || n == probeMax { // a hint known up front stays
+			if (ob.Verdict != Unknown && ob.Verdict != Failed) || ob.Hint != "" || ob.broken || n == probeMax { // a hint known up front stays
 				continue
 			}
 			n++

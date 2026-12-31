@@ -128,6 +128,7 @@ type Obligation struct {
 	Rejected string `json:",omitempty"`
 	// unproved after a loop that wasn't shown to keep these of the step's invariants, so it was proved without them
 	Unkept []Unkept `json:",omitempty"`
+	broken bool     // a run breaks it
 }
 
 // Unkept is an invariant a loop without invariants of its own wasn't shown to keep.
@@ -418,11 +419,15 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 					vd = Proved
 				}
 				got := Obligation{Proof: c.name, What: ob.what, At: ob.at, Step: j.step, Verdict: vd}
-				if vd != Proved && ob.bound != nil {
-					got.Hint = chooseHint(ob.bound)
-				} else if _, capped := checks[refs[ji][oi]].splits(); vd == Unknown && capped {
+				if vd != Proved && ob.hint != nil {
+					got.Hint = ob.hint()
+				}
+				_, capped := checks[refs[ji][oi]].splits()
+				switch {
+				case got.Hint != "" || vd != Unknown:
+				case capped:
 					got.Hint = "split on the keys its step stores at, leaving a variable out: a larger verify.split-cases may prove it"
-				} else if vd == Unknown && j.h != nil { // last: a capped split is the likelier cause
+				case j.h != nil: // last: a capped split is the likelier cause
 					if !initsDone {
 						inits, initsDone = prog.uncarried(c.premises), true
 					}
@@ -513,6 +518,7 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 		}
 		res.Exhausted = res.Search.Exhausted && len(res.Unproven) == 0 && !contradictory &&
 			!slices.ContainsFunc(res.Counterexamples, func(c Counterexample) bool { return c.Induction == "" })
+		res.dropHints()
 	}
 	if o.Probe && proving && !res.OK() {
 		if err := prog.probe(ctx, bin, o, res); err != nil { // ctx's budget bounds the probes' solvers too
@@ -1075,10 +1081,13 @@ func (v *verifier) holdsOn(q *query, g *globals, pc term, e Expr) term {
 // jobs are a command's queries: the initial states, each step, and for the default command each unhandled event.
 func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 	var out []job
-	all := slices.Concat(c.premises, c.goals)                          // what a step's loops keep, until keepLoops shows otherwise
-	add := func(step string, h *handler, enc func(*verifier) *query) { // a probe encodes only the step it keeps
-		if keep == nil || keep(step) {
-			q, w, lowered := v.withinBudget(enc)
+	all := slices.Concat(c.premises, c.goals) // what a step's loops keep, until keepLoops shows otherwise
+	add := func(step string, h *handler, enc func(*verifier) *query) {
+		kept := keep == nil || keep(step)
+		if !kept && (h == nil || !v.s.receives(h.m)) { // a probe encodes only the step it keeps, and those that may come to a receive
+			return
+		}
+		if q, w, lowered := v.withinBudget(enc); kept {
 			out = append(out, job{step: step, q: q, h: h, v: w, unrollNote: lowered})
 		}
 	}
@@ -1088,7 +1097,7 @@ func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 	if len(c.premises)+len(c.goals) > 0 {
 		add(everyStep, nil, func(*verifier) *query { return v.hypothesis(c) })
 	}
-	flying := slices.DeleteFunc(slices.Clone(c.goals), func(inv *Invariant) bool { return !readsInflight(inv.Body) })
+	taken := slices.DeleteFunc(slices.Clone(c.goals), func(inv *Invariant) bool { return !readsTaken(inv.Body) })
 	for _, m := range v.s.machines() {
 		for _, s := range m.States {
 			h := &handler{m: m, s: s}
@@ -1105,8 +1114,8 @@ func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 				}
 			}
 		}
-		if len(flying) > 0 {
-			add(m.Name+" taking a message without a handler", nil, func(w *verifier) *query { return w.dropped(c, m, flying) })
+		if len(taken) > 0 {
+			add(m.Name+" taking a message without a handler", nil, func(w *verifier) *query { return w.dropped(c, m, taken) })
 		}
 	}
 	for i := 0; i < len(v.s.recvs.list); i++ { // the receives the steps above wait in, and those the resumes do
@@ -1394,22 +1403,26 @@ func (v *verifier) unhandled(c vcmd, m *MachineDecl, s *StateDecl, ev string) *q
 	g := v.before(q, c.premises, nil)
 	l := q.fresh(sortLabel, "label")
 	q.oblige(not(enabled(g, m, s, l, isEvent(l, ev), true, nil)), neverReceives(m, s, ev), s.Pos, nil)
+	q.obs[len(q.obs)-1].hint = func() string { return v.s.onlyReceived(m, s, ev) }
 	return q
 }
 
-// dropped checks that goals, all of c's that read inflight, still hold once a machine of kind m takes a message that runs none of its
+// dropped checks that goals, all of c's that readsTaken, still hold once a machine of kind m takes a message that runs none of its
 // code: one its state ignores, or halt, which a receive takes too. That the machine then stops isn't modelled.
 func (v *verifier) dropped(c vcmd, m *MachineDecl, goals []*Invariant) *query {
 	q := &query{name: c.name + " dropped " + m.Name}
 	pre := v.before(q, c.premises, c.goals)
 	l := q.fresh(sortLabel, "label")
 	r := q.define(sortM, "this", targetOf(l))
-	idle, halts := notWaiting(pre, m, r), isEvent(l, haltEvent)
-	ways := []term{and(not(idle), halts)}
+	idle, halts := notWaiting(pre, m, r), v.sends(haltEvent)
+	var ways []term
+	if halts {
+		ways = append(ways, and(not(idle), isEvent(l, haltEvent)))
+	}
 	for _, s := range m.States {
 		var evs []term
 		for _, ev := range v.s.events() {
-			if runsNothing(s.On[ev], ev) {
+			if runsNothing(s.On[ev], ev) && (ev != haltEvent || halts) {
 				evs = append(evs, isEvent(l, ev))
 			}
 		}
@@ -1420,19 +1433,54 @@ func (v *verifier) dropped(c vcmd, m *MachineDecl, goals []*Invariant) *query {
 	q.assume(and(inFlight(pre, l), kindIs(r, m), not(entering(pre, m, r, nil)), or(ways...)))
 	post := pre.clone()
 	post.recv = store(pre.recv, l, smtTrue)
+	if w, ok := pre.fields[m][waitField]; ok { // halted, it waits no more
+		post.fields[m][waitField] = store(w, r, noWait(m))
+	}
 	v.assumeAll(q, post, c.premises, premiseAfter)
 	v.obligeAll(q, post, goals, m.Pos)
 	return q
 }
 
-// readsInflight says whether e, or a pure function it calls, tells a message in flight from one taken.
-func readsInflight(e Expr) bool {
+// sends says whether some code of the program may send ev. If none does, it is never in flight.
+func (v *verifier) sends(ev string) bool {
+	return slices.ContainsFunc(v.prog.code(), func(f *FunDecl) bool { return f != nil && f.Body != nil && v.modifiedIn(f.Body, true).events[ev] })
+}
+
+// readsTaken says whether e, or a pure function it calls, changes when a message is taken: it tells one in flight from one taken, or
+// a machine that waits from one that doesn't.
+func readsTaken(e Expr) bool {
 	reads := false
 	inspectPure(e, func(e Expr) {
-		f, ok := e.(*FlyingExpr)
-		reads = reads || ok && !f.Sent
+		f, flying := e.(*FlyingExpr)
+		_, waits := e.(*WaitingExpr)
+		reads = reads || flying && !f.Sent || waits
 	})
 	return reads
+}
+
+// dropHints marks the obligations that a run breaks: no fact proves them, so they get no hint.
+func (r *VerifyResult) dropHints() {
+	for _, c := range r.Counterexamples {
+		if !c.Explicit && (!c.Broken || c.Induction != "") {
+			continue
+		}
+		for _, cmd := range r.Results {
+			for i := range cmd.Obligations {
+				if ob := &cmd.Obligations[i]; ob.What == c.What && ob.At == c.At {
+					ob.Hint, ob.broken = "", true
+				}
+			}
+		}
+	}
+}
+
+// onlyReceived says what to add when a receive of m in s takes ev, which s doesn't handle: only `waiting` tells when it may come.
+func (s *sorts) onlyReceived(m *MachineDecl, in *StateDecl, ev string) string {
+	if !slices.ContainsFunc(s.recvs.list, func(p *recvPoint) bool { return p.m == m && p.state == in && slices.Contains(p.takes, ev) }) {
+		return ""
+	}
+	return fmt.Sprintf("a receive there takes %s: add an invariant that it comes only then, forall (e: %[1]s, m: %s) :: "+
+		"inflight e && e targets m && m is %s ==> waiting m for %[1]s", ev, m.Name, in.Name)
 }
 
 // neverReceives is the obligation that m in s isn't sent ev, which it doesn't handle.
@@ -2187,7 +2235,7 @@ type modified struct {
 	state, sends bool
 	leaves       bool            // a goto, raise or receive: the handler may end or wait
 	events       map[string]bool // events sent: the specs observing them change too
-	takes        map[string]bool // events its receives take
+	takes        map[string]bool // events its receives take: true if each of them does
 	gotos        map[*StateDecl]bool
 	raises       map[string]bool
 }
@@ -2225,7 +2273,7 @@ func (m modified) observed(sp *MachineDecl) bool {
 func (v *verifier) walkModified(s Stmt, cases bool) modified {
 	mod := modified{locals: map[string]*ty{}, fields: map[string]bool{}, events: map[string]bool{},
 		takes: map[string]bool{}, gotos: map[*StateDecl]bool{}, raises: map[string]bool{}}
-	seen := map[*FunDecl]bool{}
+	seen, received := map[*FunDecl]bool{}, false
 	var walk, walkStmt func(s Stmt, top bool)
 	var calls func(e Expr)
 	root := func(e Expr, top bool) {
@@ -2308,10 +2356,17 @@ func (v *verifier) walkModified(s Stmt, cases bool) modified {
 			eventsOf(s.Event, mod.raises)
 		case *ReceiveStmt:
 			mod.leaves = true
-			for _, c := range s.Cases {
-				for _, e := range c.Events {
-					mod.takes[e] = true
+			evs := s.takes()
+			for e := range mod.takes {
+				mod.takes[e] = mod.takes[e] && slices.Contains(evs, e)
+			}
+			for _, e := range evs {
+				if _, ok := mod.takes[e]; !ok {
+					mod.takes[e] = !received
 				}
+			}
+			received = true
+			for _, c := range s.Cases {
 				if cases {
 					walk(c.Fun.Body, false)
 				}
@@ -2379,6 +2434,8 @@ func inspect1(e Expr, f func(Expr), inspect func(Expr)) {
 	case *FlyingExpr:
 		inspect(e.X)
 	case *StartedExpr:
+		inspect(e.X)
+	case *WaitingExpr:
 		inspect(e.X)
 	case *NewExpr:
 		inspect(e.Payload)

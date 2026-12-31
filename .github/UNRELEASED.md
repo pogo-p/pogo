@@ -17,6 +17,8 @@ such as an install script, has none.
 - `pogo verify`: short proofs finish about a second sooner: checking that P's start satisfies the init conditions rarely runs out its time.
 - `pogo verify`: the search for a counterexample goes on past a `receive`, and the traces through one are replayed instead of marked
   "NOT REPLAYED".
+- `pogo verify`: `waiting m` in a rule says that machine `m` is in a `receive`, and `waiting m for eX` in one that takes `eX`. An unproved
+  "M never receives eX in S" has a hint with the invariant to add, when a `receive` there takes `eX`. Traces say `waiting` of such a machine.
 - `pogo skill`: new. Prints instructions that teach an AI assistant one task: `pogo skill modeling`, `check`, `verify`, `lint` or `gen`.
   `pogo skill pogo` is the page to install as a skill.
 
@@ -50,10 +52,14 @@ such as an install script, has none.
   not found, and rules about what it sets could be proved though wrong, or fail though right.
 - `pogo verify`: no longer warns that "the proof covers no run from P's start" for an init condition on a variable that the handler of an
   event raised in the start entry sets.
+- `pogo verify`: with `verify.explore=0`, no longer shows a trace that starts with a machine already waiting in a `receive`.
 - `pogo verify`: no longer proves a wrong rule in the middle of a handler, such as `x = 1; assert forall (m: M) :: m.x == 0;`. An `assert`, an
   `assume` or a loop's `invariant` over machines or events read the state as it was before the handler, in a spec too; right ones weren't proved.
 - `pogo verify`: no longer proves that a message is still `inflight` after a state ignored it or it halted the machine. The search
   takes a `halt` that is sent, too: it called such a rule "model-checked".
+- `pogo verify`: an `axiom` about what changes, such as `forall (m: M) :: m is S`, gets an error that says so, not an internal one.
+- `pogo verify --probe`: also probes the steps after a `receive`.
+- `pogo check`: a test's param may be called `started` where its name comes last in the `assume`.
 - `pogo check -x`: with `check.fail-on-maxsteps`, a run that is still going at `check.max-steps` is a bug with a trace, not an internal error.
 - `pogo check`: says that it doesn't look at the program's `invariant`s, so that "proven" isn't taken to be about them.
 

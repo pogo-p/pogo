@@ -41,6 +41,20 @@ func TestProofErrors(t *testing.T) {
 		{"fun f(): int { return choose(3); }\nfun g(): int { return f(); }\ninvariant a: g() == 1;", "a proof can't call g"},
 		{"fun f(): int { return 1; }\ninvariant a: f() == 1;", ""},
 		{"machine N { var started: bool; start state S { entry { started = !started && started; } } }\ninvariant started: true; Proof { prove started using started; }", ""},
+		{"invariant a: forall (m: M) :: waiting m || waiting m for e;", ""},
+		{"invariant a: forall (q: e) :: waiting q;", "type mismatch"},
+		{"invariant a: forall (m: M) :: waiting m for eNone;", "unknown event eNone"},
+		{"machine N { var b: bool; start state S { entry { b = waiting this; } } }", "waiting only goes in"},
+		{"machine N { var waiting: bool; start state S { entry { waiting = !waiting && waiting; } } }", ""},
+		{"param waiting: bool;\ntest param (waiting in [true]) assume waiting t1 [main=M]: { M };", ""},
+		{"param started: bool;\ntest param (started in [true]) assume started t1 [main=M]: { M };\ninvariant a: forall (m: M) :: started m;", ""},
+		{"param waiting: bool; param n: int;\ntest param (n in [1, 2], waiting in [true]) assume n > 0 && waiting pairwise t1 [main=M]: { M };", ""},
+		{"axiom forall (m: M) :: !(waiting m);", "an axiom can't read what changes"},
+		{"axiom forall (m: M) :: m is S;", "an axiom can't read what changes"},
+		{"axiom forall (m: M) :: m.v == 0;", "an axiom can't read what changes"},
+		{"axiom forall (q: e) :: !(inflight q);", "an axiom can't read what changes"},
+		{"pure busy(m: M): bool = started m;\naxiom forall (m: M) :: busy(m);", "an axiom can't read what changes"},
+		{"pure low(q: e): bool;\naxiom forall (q: e) :: low(q) ==> q.x < 3;", ""},
 	} {
 		_, err := parse(t, head+c.src)
 		switch {

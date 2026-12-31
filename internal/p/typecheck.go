@@ -1152,6 +1152,15 @@ func (c *checker) exprAt(e Expr) *ty {
 			}
 		}
 		return tyBool
+	case *WaitingExpr:
+		c.proofOnly(e.Pos, "waiting")
+		if t := c.expr(e.X); !assignable(tyMach, t) {
+			c.mismatch(e.X.pos(), t, tyMach)
+		}
+		if e.Event != "" && c.prog.Events[e.Event] == nil {
+			panic(errAt(e.EventAt, "unknown event %s", e.Event))
+		}
+		return tyBool
 	}
 	panic(errAt(e.pos(), "unknown expression"))
 }
@@ -1536,8 +1545,18 @@ func (c *checker) proofs() {
 	for _, inv := range pr.Invariants {
 		c.cond(inv.Body)
 	}
-	for _, e := range slices.Concat(pr.Axioms, pr.Inits) {
+	for _, e := range pr.Inits {
 		c.cond(e)
+	}
+	for _, e := range pr.Axioms {
+		c.try(e, func() {
+			c.is(tyBool, e)
+			inspectPure(e, func(e Expr) {
+				if readsNow(e) {
+					panic(errAt(e.pos(), "an axiom can't read what changes, such as a machine's state or variables: use an init-condition or an invariant"))
+				}
+			})
+		})
 	}
 	for _, b := range pr.Blocks {
 		for _, cmd := range b.Cmds {

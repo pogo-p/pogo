@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/pogo-p/pogo/internal/smt"
 )
 
 // A receive splits a handler: the machine waits, and a later step takes a case's event and runs the rest. Where it
@@ -169,6 +171,7 @@ type recvPoint struct {
 	rec    *FunDecl
 	pos    Pos
 	takes  []string
+	some   []string // of takes, what only some of rec's receives take: each wait keeps whether its own does
 	frames []kont
 	saved  [][]local
 	k      int
@@ -187,8 +190,37 @@ func (p *recvPoint) String() string {
 
 func (p *recvPoint) ctor() string { return sym("wait", p.m.Name, strconv.Itoa(p.k)) }
 
+// holds says w, a wait field's value, is of p.
+func (p *recvPoint) holds(w term) term { return app("(_ is "+p.ctor()+")", w) }
+
+// awaits says w, a wait field's value, is of p, in a receive that takes ev.
+func (p *recvPoint) awaits(w term, ev string) term {
+	switch {
+	case !slices.Contains(p.takes, ev):
+		return smtFalse
+	case slices.Contains(p.some, ev):
+		return and(p.holds(w), app(p.takesField(ev), w))
+	}
+	return p.holds(w)
+}
+
 func (p *recvPoint) field(n int) string {
 	return sym("wait", p.m.Name, strconv.Itoa(p.k), strconv.Itoa(n))
+}
+
+func (p *recvPoint) takesField(ev string) string {
+	return sym("wait", p.m.Name, strconv.Itoa(p.k), "takes", ev)
+}
+
+// value is a wait at p that saves vals. Which of p.some its receive takes is open, anew for each wait.
+func (p *recvPoint) value(q *query, vals []term) term {
+	for _, ev := range p.some {
+		vals = append(vals, q.fresh("Bool", "takes "+ev))
+	}
+	if len(vals) == 0 {
+		return atom(p.ctor())
+	}
+	return app(p.ctor(), vals...)
 }
 
 // varNames are the P variables of vars, sorted: not the hidden wait.
@@ -204,6 +236,68 @@ func notWaiting(g *globals, m *MachineDecl, r term) term {
 		return eq(sel(w, r), noWait(m))
 	}
 	return smtTrue
+}
+
+// waitsFor are the events that a machine of kind m takes in the receive it is in, as v, its wait field's value in a model, says;
+// nil if it is in none.
+func (s *sorts) waitsFor(m *MachineDecl, v smt.Sexp) []string {
+	head, args := v, []smt.Sexp(nil)
+	if v.IsList {
+		head, args = v.List[0], v.List[1:]
+	}
+	for _, p := range s.recvs.list {
+		if p.m != m || bare(p.ctor()) != bare(head.Atom) {
+			continue
+		}
+		evs := []string{}
+		for _, ev := range p.takes {
+			if i := slices.Index(p.some, ev); i < 0 || isTrue(args[len(args)-len(p.some)+i]) {
+				evs = append(evs, ev)
+			}
+		}
+		return evs
+	}
+	return nil
+}
+
+// awaited is an event that a machine of kind m may wait for.
+type awaited struct {
+	m  *MachineDecl
+	ev string
+}
+
+func (a awaited) name() string { return sym("awaits", a.m.Name, a.ev) }
+
+// awaits defines a's function: whether a wait field's value is of a receive that takes the event.
+func (s *sorts) awaits(a awaited) string {
+	w := atom("w")
+	var at []term
+	for _, p := range s.recvs.list {
+		if p.m == a.m {
+			at = append(at, p.awaits(w, a.ev))
+		}
+	}
+	return "(define-fun " + a.name() + " ((" + w.text + " " + sym("W", a.m.Name) + ")) Bool " + or(at...).String() + ")"
+}
+
+// waitsIn is e in st, over the kinds of machine that e's may be.
+func (x *exec) waitsIn(st *sstate, e *WaitingExpr) term {
+	r := x.expr(st, e.X)
+	var in []term
+	for _, m := range x.v.s.c.kindsOf(x.v.prog.tys[e.X]) {
+		if m.Spec || !x.v.s.receives(m) {
+			continue
+		}
+		w := sel(st.fieldsAt(m, waitField), r)
+		is := not(eq(w, noWait(m)))
+		if e.Event != "" {
+			a := awaited{m, e.Event}
+			x.v.s.awaited.add(a.name(), a)
+			is = app(a.name(), w)
+		}
+		in = append(in, and(x.v.kindIs(r, m), is))
+	}
+	return x.v.folded(or(in...))
 }
 
 // receives says whether machine m may receive: some function it or any machine can run has a receive.
@@ -281,6 +375,9 @@ func (s *sorts) waits(m *MachineDecl) []string {
 				n++
 			}
 		}
+		for _, ev := range p.some {
+			fs = append(fs, "("+p.takesField(ev)+" Bool)")
+		}
 		out = append(out, "("+strings.Join(fs, " ")+")")
 	}
 	return out
@@ -297,11 +394,16 @@ func localsOf(lsort map[string]string) []local {
 
 // suspend is st waiting in receive r: the handler ends, the locals saved to resume with.
 func (x *exec) suspend(st *sstate, r *ReceiveStmt) *sstate {
-	var takes []string
-	for _, cs := range r.Cases {
-		takes = append(takes, cs.Events...)
+	return x.wait(st, recvPoint{recv: r, pos: r.Pos, takes: r.takes()})
+}
+
+// takes are the events r has a case for.
+func (r *ReceiveStmt) takes() []string {
+	var out []string
+	for _, c := range r.Cases {
+		out = append(out, c.Events...)
 	}
-	return x.wait(st, recvPoint{recv: r, pos: r.Pos, takes: takes})
+	return out
 }
 
 // wait is st with its machine waiting at point at (its place only): what runs next is x.frames.
@@ -342,18 +444,14 @@ func (x *exec) wait(st *sstate, at recvPoint) *sstate {
 			vals = append(vals, v)
 		}
 	}
-	w := atom(p.ctor())
-	if len(vals) > 0 {
-		w = app(p.ctor(), vals...)
-	}
 	out := st.clone(st.pc)
-	out.mfields[waitField] = w
+	out.mfields[waitField] = p.value(x.q, vals)
 	return out
 }
 
 // waiting says label l, of event ev, is in flight to a machine waiting at p.
 func (p *recvPoint) waiting(g *globals, l term, ev string) term {
-	return and(at(g, p.m, p.state, l, isEvent(l, ev)), app("(_ is "+p.ctor()+")", sel(g.fields[p.m][waitField], targetOf(l))))
+	return and(at(g, p.m, p.state, l, isEvent(l, ev)), p.awaits(sel(g.fields[p.m][waitField], targetOf(l)), ev))
 }
 
 // resumeAt runs st, waiting in p, on from the case taking ev (with payload pay): its fall-through end; the paths
@@ -363,13 +461,13 @@ func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 	st.mfields[waitField] = noWait(p.m)
 	locals := make([]map[string]term, len(p.saved))
 	lsorts := make([]map[string]string, len(p.saved))
-	n := 0
+	var kept []term
 	for i, fn := range p.saved {
 		locals[i], lsorts[i] = map[string]term{}, map[string]string{}
 		for _, l := range fn {
 			lsorts[i][l.name] = l.sort
-			locals[i][l.name] = x.q.define(l.sort, l.name, app(p.field(n), w))
-			n++
+			locals[i][l.name] = x.q.define(l.sort, l.name, app(p.field(len(kept)), w))
+			kept = append(kept, locals[i][l.name])
 		}
 	}
 	frames := slices.Clone(p.frames)
@@ -393,7 +491,7 @@ func (x *exec) resumeAt(st *sstate, p *recvPoint, ev string, pay term) *sstate {
 	if p.rec != nil { // somewhere in the recursion: it changes what it may, then waits again or returns
 		var w2 *sstate
 		fall, w2 = x.summary(st, x.v.modifiedIn(p.rec.Body, true), p.pos)
-		w2.mfields[waitField] = w
+		w2.mfields[waitField] = p.value(x.q, kept)
 		x.leaves = append(x.leaves, w2)
 	} else {
 		cs := receiveCase(p.recv, ev)

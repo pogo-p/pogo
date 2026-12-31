@@ -579,6 +579,8 @@ func (rs *resolver) exprAt(e Expr) {
 	case *StartedExpr:
 		rs.prog.started = true
 		rs.expr(e.X)
+	case *WaitingExpr:
+		rs.expr(e.X)
 	case *NewExpr:
 		if rs.inSpec() {
 			panic(errAt(e.Pos, "a spec can't create machines"))

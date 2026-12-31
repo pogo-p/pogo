@@ -405,6 +405,8 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 	switch waits := m.park == receiving; {
 	case waits && h.wait == nil:
 		return "it waits in a receive"
+	case waits && m.frames[0].code.f == nil:
+		return "it goes on from a receive that the trace starts in"
 	case !waits && h.wait != nil:
 		return "it resumes a receive that no step came to"
 	}
@@ -473,6 +475,7 @@ type modelState struct {
 	states       []*StateDecl // machines', then specs'
 	names        [][]string   // likewise, each one's variables
 	vars         [][]Value
+	waits        [][]string // as rawState's
 	sent, flying []message
 	pending      map[int]goingTo
 	count        int64
@@ -480,7 +483,7 @@ type modelState struct {
 
 // model reads rs as P values, the world's machines numbered as p does.
 func (rs *rawState) model(p printer, kinds []*MachineDecl) *modelState {
-	ms := &modelState{names: rs.names, pending: map[int]goingTo{}, count: p.int(rs.count)}
+	ms := &modelState{names: rs.names, waits: rs.waits, pending: map[int]goingTo{}, count: p.int(rs.count)}
 	for n, m := range rs.decls {
 		name, _ := p.ctors[bare(rs.vals[n][0].Atom)].val.(StrV)
 		ms.states = append(ms.states, m.StateByName[string(name)])
@@ -551,6 +554,11 @@ func (ms *modelState) load(r *run) string {
 			m.vars[slices.Index(m.decl.fields, f)] = v
 		}
 	}
+	for n, evs := range ms.waits {
+		if evs != nil {
+			r.machines[n].waitAs(evs)
+		}
+	}
 	for _, msg := range slices.Concat(ms.sent, ms.flying) {
 		if total(msg.ev.payload) {
 			return fmt.Sprintf("%s's payload is %s, which no P value is", evString(msg.ev), msg.ev.payload)
@@ -562,6 +570,16 @@ func (ms *modelState) load(r *run) string {
 		}
 	}
 	return ""
+}
+
+// waitAs puts m in a receive that takes evs, of no code: rules see it wait, but it can't go on.
+func (m *machine) waitAs(evs []string) {
+	takes := map[string]*FunDecl{}
+	for _, ev := range evs {
+		takes[ev] = &FunDecl{}
+	}
+	m.park = receiving
+	m.frames = append(m.frames[:0], &frame{code: &code{ins: []instr{{op: opReceive, cases: &cases{waiting: takes}}}}})
 }
 
 // total says whether v holds a totalV, a model array no P value is.

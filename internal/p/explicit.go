@@ -1283,10 +1283,14 @@ func (x *explorer) witness(inv *Invariant) (out []string) {
 func (x *explorer) lines(from *xstate) []string {
 	var out []string
 	for n, m := range x.machines() {
-		if from != nil && from.ms[n].state == m.state && slices.EqualFunc(from.ms[n].vals, m.vars, Equal) {
+		waits := m.park == receiving
+		if from != nil && from.ms[n].state == m.state && from.ms[n].wait.in() == waits && slices.EqualFunc(from.ms[n].vals, m.vars, Equal) {
 			continue
 		}
 		line := m.String() + " " + m.state.Name
+		if waits {
+			line += waitingMark
+		}
 		for _, f := range slices.Sorted(slices.Values(m.decl.fields)) {
 			line += fmt.Sprintf(", %s = %s", f, quoted(m.vars[slices.Index(m.decl.fields, f)]))
 		}

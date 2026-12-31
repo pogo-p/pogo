@@ -77,6 +77,9 @@ Theorem T {
 }
 Proof { prove T; prove default using T; }
 `, "sent q ==> started q.from", "sent q ==> true"},
+	// a machine in a receive is told from one in the same state that isn't, and which receive it is in
+	{"waiting", waitingTwice, "waiting c for eOne", "c is A"},
+	{"waiting for an event", waitingTwice, "waiting c for eOne", "waiting c for eTwo"},
 	// a variable, payload or pure result of type B holds a B or null, never an A
 	{"machine kind typing", `
 event e: (b: B);
@@ -1605,6 +1608,32 @@ Theorem T {
     invariant k: forall (x: M) :: x.k >= 0;
 }
 Proof { prove T; }
+`
+
+// waitingTwice proves that its answers come only while they are waited for.
+const waitingTwice = `
+event eAsk: (m: M, n: int); event eOne; event eTwo;
+pure server(): S;
+axiom server() != default(S);
+machine S { start state U { on eAsk do (r: (m: M, n: int)) { if (r.n == 1) { send r.m, eOne; } else { send r.m, eTwo; } } } }
+machine M {
+    start state A {
+        entry {
+            send server(), eAsk, (m = this, n = 1); receive { case eOne: { } }
+            send server(), eAsk, (m = this, n = 2); receive { case eTwo: { } }
+        }
+    }
+}
+pure of(e: event, c: M): bool = e is eAsk && (e as eAsk).m == c || (e is eOne || e is eTwo) && e targets c;
+Theorem T {
+    invariant one: forall (e: eOne, c: M) :: inflight e && e targets c ==> waiting c for eOne;
+    invariant two: forall (e: eTwo, c: M) :: inflight e && e targets c ==> waiting c for eTwo;
+    invariant asks: forall (e: eAsk) :: inflight e ==> e.n == 1 && waiting e.m for eOne || e.n == 2 && waiting e.m for eTwo;
+    invariant alone: forall (e: event, f: event, c: M) :: inflight e && inflight f && of(e, c) && of(f, c) ==> e == f;
+    invariant to_s: forall (e: eAsk, m: machine) :: inflight e && e targets m ==> m is S;
+    invariant to_m: forall (e: event, m: machine) :: inflight e && e targets m && (e is eOne || e is eTwo) ==> m is M;
+}
+Proof { prove T; prove default using T; }
 `
 
 // runtimeFailures guards each operation P fails a run on; each case's mutation loosens one guard.

@@ -39,6 +39,7 @@ pogo reads P's: `pure` functions, `invariant`, `axiom`, `init-condition`, `Lemma
 invariants, and `requires`/`ensures` on foreign functions. It adds:
 
 - `started m`: m's start entry ran, for machines nothing sends back into their start state.
+- `waiting m`: m is in a `receive`; `waiting m for eX`: in one with a case for eX.
 - In a `foreach`'s invariants, `visited`, the elements (a map's keys) its iterations have done, the whole collection
   once it ends, and `old(x)`, x as the loop began (where no variable or function has those names).
 - `m in s` with m a `machine` and s a set (or map) of one machine kind, which P rejects, to say its members are that

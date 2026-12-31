@@ -146,7 +146,7 @@ func TestLookupEverywhere(t *testing.T) {
 		for name, f := range a.files {
 			for i, tk := range f.toks {
 				if tk.kind != tIdent || keywords[tk.text] || builtins[tk.text] || tk.text == haltEvent || tk.text == loopOld ||
-					tk.text == loopVisited || tk.text == "started" || tk.text == "condition" || tk.text == "init" {
+					tk.text == loopVisited || tk.text == "started" || tk.text == "waiting" || tk.text == "for" || tk.text == "condition" || tk.text == "init" {
 					continue
 				}
 				all++
@@ -196,6 +196,8 @@ func TestComplete(t *testing.T) {
 		{"enum Color", "pure small(kk: int, lim: int): bool = (kk > 0) && |>;\nenum Color", "kk lim", ""},
 		{"invariant busy: ", "invariant busy: |> || ", "forall server", "int seq"},
 		{"s.n >= 0", "|>", "s c Once inflight forall server", "x last"},
+		{"s.n >= 0", "waiting |>", "s c", "x last"},
+		{"s.n >= 0", "waiting c for |>", "eReq eDone.", ""},
 		{"!Once.held", "!Once.|>", "held.", ""},
 		{"e.id == 1", "e.|> == 1", "client id.", ""},
 		{"e.client is Start", "e.client is |>", "Start Free Busy Client", "x"},

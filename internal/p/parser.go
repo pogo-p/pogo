@@ -11,6 +11,8 @@ type parser struct {
 	prog  *Program
 	depth int // nesting of expressions, types and statements, for deeper
 
+	plain bool // in a test's assume, before the test's name: no rule goes there, so started and waiting are names
+
 	// Analysing only, see noteSyntax.
 	noted   int // the syntax errors so far
 	badLine int // the last one's line
@@ -619,7 +621,9 @@ func (ps *parser) testDecl(impl bool) {
 			pt.Domain = append(pt.Domain, d)
 		})
 		if ps.accept("assume") {
+			ps.plain = true
 			pt.Assume = ps.expr()
+			ps.plain = false
 		}
 		if ps.accept("pairwise") {
 			pt.Twise = 2
@@ -972,12 +976,23 @@ func (ps *parser) unaryAt() Expr { // every nested expression passes through her
 		ps.i++
 		return &FlyingExpr{Pos: pos, X: ps.postfix(), Sent: sent}
 	}
-	// not a keyword: a name called started stays one, as two names in a row are no other expression
-	if ps.is("started") && ps.peekAt(1).kind == tIdent && !afterOperand[ps.peekAt(1).text] {
-		ps.i++
+	if ps.applied("started") {
 		return &StartedExpr{Pos: pos, X: ps.postfix()}
 	}
+	if ps.applied("waiting") {
+		e := &WaitingExpr{Pos: pos, X: ps.postfix()}
+		if ps.accept("for") {
+			e.Event, e.EventAt = ps.ident()
+		}
+		return e
+	}
 	return ps.postfix()
+}
+
+// applied accepts word before a name. It isn't a keyword: a name called word stays one, as two names in a row are no other expression.
+func (ps *parser) applied(word string) bool {
+	next := ps.peekAt(1)
+	return !ps.plain && next.kind == tIdent && !afterOperand[next.text] && ps.accept(word)
 }
 
 // afterOperand are the words that may follow an operand: operators, and a prove command's clauses.

@@ -59,6 +59,7 @@ invariant askOrGrant: forall (e: eGrant, f: eAsk) :: inflight e && inflight f ==
 | `forall (c: Client) :: ...`, `exists (c: Client) :: ...` | for every one, for at least one |
 | `c is Holding`, `s.owner` | the state that c is in, a variable of machine s |
 | `inflight e`, `sent e`, `e targets c` | event e is on its way, was ever sent, goes to c |
+| `waiting c`, `waiting c for eAnswer` | machine c is in a `receive`, in one with a case for that event |
 | `forall (e: event) :: ...` | for every event of any kind, and for every `goto` whose `entry` still has to run |
 | `e.client` | a field of e's payload. Give the event named fields, one too: `event eAnswer: (n: int);` |
 | `pure server(): Server;` | a value that never changes, the same for all |

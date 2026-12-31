@@ -213,10 +213,23 @@ func readsOthers(e Expr) bool {
 		return e.Machine != nil || e.Spec != nil || e.Event != ""
 	case *TestExpr:
 		return e.Machine == nil
-	case *TargetsExpr, *FlyingExpr, *StartedExpr:
+	case *TargetsExpr, *FlyingExpr, *StartedExpr, *WaitingExpr:
 		return true
 	case *IdentExpr:
 		return e.Kind == SpecRef
+	}
+	return false
+}
+
+// readsNow says whether e itself reads what a step can change.
+func readsNow(e Expr) bool {
+	switch e := e.(type) {
+	case *FieldExpr:
+		return e.Machine != nil || e.Spec != nil
+	case *TestExpr:
+		return e.StateOf != nil
+	case *FlyingExpr, *StartedExpr, *WaitingExpr:
+		return true
 	}
 	return false
 }

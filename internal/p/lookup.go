@@ -138,6 +138,8 @@ func (f *file) spot(i int) *spot {
 		return &spot{member: []Kind{KindState}}
 	case "new":
 		return &spot{top: []Kind{KindMachine, KindInterface}}
+	case "for": // waiting m for eX
+		return &spot{top: []Kind{KindEvent}}
 	case "entry", "exit", "do", "with":
 		return &spot{top: []Kind{KindFunction}, member: []Kind{KindFunction}}
 	case "=":
@@ -495,6 +497,7 @@ var words = map[string]string{
 	"inflight":    "inflight e: e was sent and not received yet",
 	"targets":     "e targets m: e was sent to m",
 	"started":     "started m: the entry of m's start state has run",
+	"waiting":     "waiting m: m is in a receive; waiting m for eX: in one that takes eX",
 	"pure":        "pure: a function without side effects, for proofs and code; without a body, any function of that type",
 	"axiom":       "axiom: taken as true without a proof",
 	"prove":       "prove goals using premises except others: prove each goal for every step, taking the premises as true",

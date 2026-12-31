@@ -46,8 +46,8 @@ setting helps with what.
   covered.
 - pogo is stricter than P: six of P's ten verification tutorials
   [don't verify as P ships them](differences/tutorial-verdicts.md).
-- pogo adds a few things to P's proof language, such as [`started`](differences/verify-started.md) and
-  [`visited` and `old`](differences/verify-foreach-visited-old.md).
+- pogo adds a few things to P's proof language, such as [`started`](differences/verify-started.md),
+  [`waiting`](differences/verify-waiting.md) and [`visited` and `old`](differences/verify-foreach-visited-old.md).
 
 ## More
 

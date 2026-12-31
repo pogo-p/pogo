@@ -1813,6 +1813,98 @@ Proof P { prove l; }
 	}
 }
 
+// TestVerifyWaiting: an answer that only a receive takes is proved to come only then by the invariant that the hint names, with
+// `waiting`; a second answer isn't.
+func TestVerifyWaiting(t *testing.T) {
+	const src = `event eAsk: (c: C); event eYes;
+pure server(): S;
+axiom server() != default(S);
+machine S { start state U { on eAsk do (r: (c: C)) { send r.c, eYes; } } }
+machine C { start state A { entry { send server(), eAsk, (c = this,); receive { case eYes: { } } } } }
+invariant asks: forall (e: eAsk) :: inflight e ==> waiting e.c for eYes && e targets server();
+invariant oneAsk: forall (e: eAsk, f: eAsk) :: inflight e && inflight f && e.c == f.c ==> e == f;
+invariant oneYes: forall (e: eYes, f: eYes, m: C) :: inflight e && inflight f && e targets m && f targets m ==> e == f;
+invariant either: forall (e: eAsk, f: eYes) :: inflight e && inflight f ==> !(f targets e.c);
+invariant toC: forall (e: event, m: machine) :: inflight e && e targets m ==> e is eAsk && m is S || e is eYes && m is C || !(e is eAsk || e is eYes);
+`
+	const yes = "forall (e: eYes, m: C) :: inflight e && e targets m && m is A ==> waiting m for eYes"
+	proof, search := vset("strategy=proof", "timeout=1s"), vset("strategy=search", "machines=2")
+	runVariants(t, src+"invariant yes: "+yes+";\n", []variant{
+		{"right", "event eYes;", "event eYes;", proof, 0, "verified"},
+		{"right, run", "event eYes;", "event eYes;", search, 1, "no counterexample for"},
+		{"without it", "invariant yes: " + yes + ";", "", proof, 1, "hint: a receive there takes eYes: add an invariant that it comes only then, " + yes},
+		{"two answers", "send r.c, eYes;", "send r.c, eYes; send r.c, eYes;", search, 1, "COUNTEREXAMPLE"},
+	})
+}
+
+// TestVerifyWaitingEnds: a machine that takes halt in a receive waits no more; a program that never sends halt needs no rule for it.
+func TestVerifyWaitingEnds(t *testing.T) {
+	const src = `event eGo;
+machine M { start state S { entry { send this, halt; receive { case eGo: { } } } } }
+invariant waits: forall (m: M) :: started m ==> waiting m;
+invariant noGo: forall (e: event) :: inflight e ==> !(e is eGo);
+`
+	const halts = "send this, halt; "
+	proof := vset("strategy=proof", "timeout=1s")
+	runVariants(t, src, []variant{
+		{"halt", halts, halts, proof, 1, "M taking a message without a handler: invariant waits"},
+		{"halt, run", halts, halts, vset("strategy=search", "machines=1"), 1, "COUNTEREXAMPLE"},
+		{"no halt", halts, "", proof, 0, "\nverified: "},
+	})
+}
+
+// TestVerifyWaitingCast: of a cast machine too, only one of the kind that the cast names waits, in a proof and in a run.
+func TestVerifyWaitingCast(t *testing.T) {
+	const src = `event eA;
+pure asK(m: machine): K = m as K;
+machine M { start state S { defer eA; entry { send this, eA; receive { case eA: { } } } } }
+machine K { start state S { defer eA; entry { send this, eA; receive { case eA: { } } } } }
+invariant kind: forall (m: machine) :: waiting asK(m) ==> m is K;
+`
+	search := vset("strategy=search", "machines=2")
+	runVariants(t, src, []variant{
+		{"right", "m is K", "m is K", vset("strategy=proof"), 0, "\nverified: "},
+		{"right, run", "m is K", "m is K", search, 1, "model-checked"},
+		{"wrong", "m is K", "m is M", search, 1, "COUNTEREXAMPLE"},
+	})
+}
+
+// TestVerifyWaitingHints: a trace that starts with a machine in a receive says so and is replayed; the hint of a receive's event goes
+// once a run breaks the obligation; a probe knows the program's receives.
+func TestVerifyWaitingHints(t *testing.T) {
+	const starts = `event eAsk; event eAnswer;
+machine Server { var n: int; start state Up { ignore eAnswer; entry { send this, eAsk; } on eAsk do { if (n == 4) { n = 5; } } } }
+machine Client { start state Asking { defer eAnswer; ignore eAsk; entry { receive { case eAnswer: { } } } } }
+init-condition forall (s: Server) :: s.n == 0;
+invariant low: forall (s: Server, c: Client) :: waiting c ==> s.n != 5;
+`
+	const twice = `event eYes;
+machine C { start state A { entry { send this, eYes; send this, eYes; receive { case eYes: { } } } } }
+invariant yes: true;
+`
+	const probed = `event eAsk: (client: Client); event eAnswer;
+machine Server { var n: int; start state Up { defer eAnswer; on eAsk do { n = n + 1; } } }
+machine Client { var s: Server; start state Asking { defer eAsk; entry { send s, eAsk, (client = this,); receive { case eAnswer: { } } } } }
+invariant asked: forall (e: eAsk) :: inflight e ==> waiting e.client for eAnswer;
+invariant low: forall (s: Server) :: s.n < 5;
+`
+	for _, tc := range []struct {
+		name, src   string
+		args        []string
+		want, never string
+	}{
+		{"starts", starts, vset("timeout=1s", "machines=2"), "Client(0) Asking, waiting", "its encoding may be wrong"},
+		{"twice", twice, vset("machines=1"), "C never receives eYes in A breaks after", "hint: a receive there takes eYes"},
+		{"probed", probed, append(vset("strategy=proof", "timeout=1s"), "--probe"), "no probed fact proves it", "proved when assuming invariant forall (s: Server)"},
+	} {
+		f := filepath.Join(t.TempDir(), tc.name+".p")
+		write(t, f, tc.src)
+		if out := pogo(t, 1, append(slices.Clone(tc.args), f)...); !strings.Contains(out, tc.want) || strings.Contains(out, tc.never) {
+			t.Errorf("%s: want %q, never %q: %s", tc.name, tc.want, tc.never, out)
+		}
+	}
+}
+
 // TestCheckPureIntSet: a body-less pure giving a set[int] runs in check, as each subset of the check.pure-ints the init
 // conditions allow.
 func TestCheckPureIntSet(t *testing.T) {

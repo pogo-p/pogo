@@ -63,6 +63,7 @@ type sorts struct {
 	params   map[string]string     // test parameters used -> their sorts
 	recvIn   map[*MachineDecl]bool // machines that may receive
 	recvs    interned[*recvPoint]
+	awaited  interned[awaited]   // what rules ask with `waiting m for eX`
 	boxes    interned[string]    // array sorts boxed to key an array
 	casts    interned[struct{}]  // by "from->to" collection sorts
 	castDefs []string            // each cast function's declarations and axioms
@@ -695,6 +696,9 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.params)) {
 		out = append(out, "(declare-const "+sym("param", p)+" "+s.params[p]+")")
+	}
+	for _, a := range s.awaited.list {
+		out = append(out, s.awaits(a))
 	}
 	for k, f := range s.keyFns.list {
 		out = append(out, "(declare-fun "+sym("keys", strconv.Itoa(k))+" ("+f[0]+") (Seq "+f[1]+"))")

@@ -391,6 +391,7 @@ func (v *verifier) initialWorld(u *unrolling) *globals {
 			q.assume(v.typed(a, arg, m.Pos))
 		}
 		q.assume(eq(sel(g.st[m], r), con("s", m.Name, m.Start.Name)))
+		q.assume(notWaiting(g, m, r))
 		l := label(r, gotoAct(m, m.Start, arg), intLit(int64(j)))
 		u.sent, u.gotos = append(u.sent, l), append(u.gotos, []term{l})
 		sent = store(sent, l, smtTrue)
@@ -1544,6 +1545,7 @@ type rawState struct {
 	count        smt.Sexp // the next label's action count
 	names        [][]string
 	vals         [][]smt.Sexp // per decl: its state, then each variable
+	waits        [][]string   // per machine: the events its receive takes; nil for one in none
 	sent, flying []smt.Sexp
 }
 
@@ -1552,9 +1554,19 @@ func (u *unrolling) rawState(s *smt.Solver, g *globals, kinds []*MachineDecl) (*
 	terms, names := g.stateTerms(rs.decls)
 	rs.names = names
 	terms = append(terms, g.sent, g.recv, g.count)
+	var waits []int // the machines with a wait field
+	for n, m := range kinds {
+		if w, ok := g.fields[m][waitField]; ok {
+			waits, terms = append(waits, n), append(terms, sel(w, mref(n)))
+		}
+	}
 	vs, err := s.Values(texts(terms))
 	if err != nil {
 		return nil, err
+	}
+	rs.waits = make([][]string, len(kinds))
+	for j, n := range waits {
+		rs.waits[n] = u.v.s.waitsFor(kinds[n], vs[len(vs)-len(waits)+j])
 	}
 	k := 0
 	for _, names := range rs.names {
@@ -1577,6 +1589,8 @@ func (u *unrolling) rawState(s *smt.Solver, g *globals, kinds []*MachineDecl) (*
 	return rs, nil
 }
 
+const waitingMark = ", waiting" // after the state of a machine in a receive, in a trace
+
 // lines prints rs: each machine's line keyed by reference and each spec's by name, the messages sent so far keyed by
 // label, and those in flight.
 func (rs *rawState) lines(p printer) (map[string]string, map[string]string, []string) {
@@ -1587,6 +1601,9 @@ func (rs *rawState) lines(p printer) (map[string]string, map[string]string, []st
 			key, label = "s"+m.Name, m.Name
 		}
 		line := label + " " + p.print(rs.vals[n][0])
+		if !m.Spec && rs.waits[n] != nil {
+			line += waitingMark
+		}
 		for fi, f := range rs.names[n] {
 			line += fmt.Sprintf(", %s = %s", f, p.print(rs.vals[n][1+fi]))
 		}

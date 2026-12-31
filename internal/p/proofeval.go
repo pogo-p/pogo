@@ -88,6 +88,17 @@ func (c *compiler) proof1(e Expr) valueOf {
 			g, pending := m.r.replay.pending[mv.ID]
 			return BoolV(!ok || !pending || mv.ID > len(m.r.machines) || g.s != m.r.machines[mv.ID-1].decl.Start)
 		}
+	case *WaitingExpr:
+		x := c.expr(e.X)
+		kind := c.prog.MachineByID[c.prog.tyIn(c.code, e.X).name] // nil: any
+		return func(m *machine, fr *frame) Value {
+			mv, ok := x(m, fr).(MachineV)
+			if !ok || mv.ID > len(m.r.machines) || kind != nil && mv.Name != kind.Name || m.r.machines[mv.ID-1].park != receiving {
+				return BoolV(false)
+			}
+			fs := m.r.machines[mv.ID-1].frames
+			return BoolV(e.Event == "" || fs[len(fs)-1].waitsFor(e.Event))
+		}
 	}
 	return nil
 }

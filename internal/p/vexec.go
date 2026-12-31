@@ -42,11 +42,11 @@ type obligation struct {
 	hyps       int
 	what       string
 	at         Pos
-	inv        *Invariant // the invariant it checks, if any
-	consistent bool       // the assumptions so far must not be refuted: otherwise everything after holds vacuously
-	program    bool       // an assert or requires in the program
-	keeps      int16      // for keepLoops to prove: keepsAll, keepsShort, or i+1 for the step's i-th kept invariant alone
-	bound      Expr       // choose(n)'s n, for the hint an unproved one gets
+	inv        *Invariant    // the invariant it checks, if any
+	consistent bool          // the assumptions so far must not be refuted: otherwise everything after holds vacuously
+	program    bool          // an assert or requires in the program
+	keeps      int16         // for keepLoops to prove: keepsAll, keepsShort, or i+1 for the step's i-th kept invariant alone
+	hint       func() string // for an unproved one, once everything is encoded: what may prove it, or ""
 }
 
 const (
@@ -1905,6 +1905,8 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 		return inFlight(st.g, l)
 	case *StartedExpr:
 		return x.v.started(st.g, x.expr(st, e.X))
+	case *WaitingExpr:
+		return x.waitsIn(st, e)
 	}
 	panic(unsupported(e.pos(), "this expression"))
 }
@@ -2171,7 +2173,7 @@ func (x *exec) chooseIn(st *sstate, e *CallExpr, coll term, t *ty) term {
 		x.q.assume(implies(st.pc, implies(some, has(c))))
 	case kInt: // choose(0) is 0
 		if ob := x.must(st, and(app(">=", coll, intLit(0)), app("<=", coll, intLit(maxChoices))), whatChoose, e.Pos); ob != nil {
-			ob.bound = e.Args[0]
+			ob.hint = func() string { return chooseHint(e.Args[0]) }
 		}
 		x.q.assume(implies(st.pc, implies(app(">", coll, atom("0")), inRange(c, coll))))
 	default:
@@ -2738,8 +2740,10 @@ func (x *exec) recurse(st *sstate, f *FunDecl, pos Pos, use *callUse) (*sstate, 
 		}
 		waits.locals, waits.lsort = map[string]term{}, map[string]string{} // the callee's, arbitrary
 		n := x.push(kont{call: &callFrame{f: f, use: use, locals: st.locals, lsort: st.lsort, summary: true}})
-		takes := slices.Sorted(maps.Keys(x.v.modifiedIn(f.Body, true).takes)) // a case's own receives too
-		x.leaves = append(x.leaves, x.wait(waits, recvPoint{rec: f, pos: pos, takes: takes}))
+		takes := x.v.modifiedIn(f.Body, true).takes // a case's own receives too
+		evs := slices.Sorted(maps.Keys(takes))
+		some := slices.DeleteFunc(slices.Clone(evs), func(ev string) bool { return takes[ev] })
+		x.leaves = append(x.leaves, x.wait(waits, recvPoint{rec: f, pos: pos, takes: evs, some: some}))
 		x.pop(n)
 	}
 	if f.Ret == nil {

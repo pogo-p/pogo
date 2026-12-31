@@ -167,7 +167,7 @@ func (c *completer) complete() {
 
 // beforeOperand are the words a value may follow.
 var beforeOperand = wordSet(`return assert assume print send announce raise in to as if while invariant axiom requires
-	ensures inflight sent targets started foreach condition compose union module`)
+	ensures inflight sent targets started waiting foreach condition compose union module`)
 
 // dot completes after a dot.
 func (c *completer) dot(code bool) {
@@ -290,7 +290,7 @@ func (c *completer) operands(m *MachineDecl, pos Pos) {
 	c.words("true", "false", "null", "this", "new", "default", haltEvent)
 	c.words(slices.Sorted(maps.Keys(builtins))...)
 	if proof {
-		c.words("forall", "exists", "inflight", "sent", "started")
+		c.words("forall", "exists", "inflight", "sent", "started", "waiting")
 		c.top(KindSpec, KindMachine)
 	}
 	if m == nil {

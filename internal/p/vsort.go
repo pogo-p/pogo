@@ -266,6 +266,15 @@ func (s *sorts) eventVal(ev string, pos Pos) term {
 	return label(nullM, act, atom("0"))
 }
 
+// noMessage says label x is a value a program can hold: null or an event, not a message, which only proofs speak of.
+func (s *sorts) noMessage(x term, pos Pos) term {
+	is := []term{eq(x, s.zero(tyEvent, pos))}
+	for _, ev := range s.events() {
+		is = append(is, eq(x, s.eventVal(ev, pos)))
+	}
+	return or(is...)
+}
+
 // keysFn is the function from a collection of sort coll, keyed by sort key, to the seq of its keys.
 func (s *sorts) keysFn(coll, key string) string {
 	k, _ := s.keyFns.add(coll, [2]string{coll, key})
@@ -839,9 +848,14 @@ func kindIs(r term, m *MachineDecl) term {
 func kindIsNull(r term) term { return eq(app("|kind|", r), con("k", kindNull)) }
 
 // typed says x, a value of type t, is one a program can hold: a seq well formed, a Node a Node or null (P's typing
-// allows null, so a quantifier binder's kind guard is stricter), in tuples too. True when t has neither.
-func (s *sorts) typed(t *ty, x term, pos Pos) term {
+// allows null, so a quantifier binder's kind guard is stricter), in tuples too. True when t has neither. An event is no
+// message if the program holds x; in a proof it may be one.
+func (s *sorts) typed(t *ty, x term, held bool, pos Pos) term {
 	switch t.kind {
+	case kEvent:
+		if held && t.name == "" {
+			return s.noMessage(x, pos)
+		}
 	case kSeq:
 		return s.wellFormed(t, x, pos)
 	case kPerm:
@@ -851,7 +865,7 @@ func (s *sorts) typed(t *ty, x term, pos Pos) term {
 	case kTuple, kNamed:
 		out := make([]term, len(t.elems))
 		for i, e := range t.elems {
-			out[i] = s.typed(e, s.field(t, i, x, pos), pos)
+			out[i] = s.typed(e, s.field(t, i, x, pos), held, pos)
 		}
 		return and(out...)
 	default: // its sort says it all

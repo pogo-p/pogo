@@ -142,7 +142,7 @@ func (v *verifier) ofKinds(t *ty, val term, pos Pos) term {
 	}
 	switch t.kind {
 	case kPerm:
-		return v.s.typed(t, val, pos)
+		return v.s.typed(t, val, true, pos)
 	case kSeq:
 		return each(sortInt, func(i term) term {
 			return implies(inRange(i, v.s.seqLen(t, val, pos)), v.ofKinds(t.elem, v.s.seqAt(t, val, i, pos), pos))

@@ -409,7 +409,7 @@ func (v *verifier) initialWorld(u *unrolling) *globals {
 		var arg term
 		if a := v.s.entryArg(m.Start); a != nil {
 			arg = q.fresh(v.s.of(a, m.Pos), "startArg")
-			q.assume(v.typed(a, arg, m.Pos))
+			q.assume(v.typed(a, arg, true, m.Pos))
 		}
 		q.assume(eq(sel(g.st[m], r), con("s", m.Name, m.Start.Name)))
 		q.assume(notWaiting(g, m, r))
@@ -661,12 +661,12 @@ func (v *verifier) boundKeys(q *query, t *ty, x term, pos Pos, path string, asce
 					v.boundKeys(q, t.elem, e, pos, path+"[]", ascending, keys)
 					val = ite(q.fresh("Bool", "in"), some(elem, e, v.s), none(elem, v.s))
 				}
-				if f := v.typed(t.elem, optVal(elem, val, v.s), pos); f != smtTrue {
+				if f := v.typed(t.elem, optVal(elem, val, v.s), true, pos); f != smtTrue {
 					q.assume(implies(isSome(elem, val, v.s), f))
 				}
 			}
 			k := q.fresh(key, "key")
-			q.assume(v.typed(keyOf(t), v.s.fromKey(keyOf(t), k, pos), pos))
+			q.assume(v.typed(keyOf(t), v.s.fromKey(keyOf(t), k, pos), true, pos))
 			if ascending && keyOf(t).kind == kInt && last != nil {
 				q.assume(app("<", last, k))
 			}
@@ -688,7 +688,7 @@ func (v *verifier) boundKeys(q *query, t *ty, x term, pos Pos, path string, asce
 			if deep {
 				v.boundKeys(q, t.elem, e, pos, path+"[]", ascending, keys)
 			}
-			q.assume(v.typed(t.elem, e, pos))
+			q.assume(v.typed(t.elem, e, true, pos))
 			arr = store(arr, intLit(int64(i)), ite(app("<", intLit(int64(i)), n), e, zero))
 		}
 		q.assume(eq(x, v.s.mkSeq(t, n, arr, pos)))

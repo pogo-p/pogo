@@ -18,12 +18,7 @@ func solves(t *testing.T, src string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got, want []int
-	for i, line := range strings.Split(src, "\n") {
-		if strings.HasSuffix(line, "// fails") {
-			want = append(want, i+1)
-		}
-	}
+	got, want := []int(nil), failing(src)
 	for _, c := range res.Counterexamples {
 		if got = append(got, c.At.Line); !c.Replayed || !c.Broken {
 			t.Errorf("line %d: not confirmed: %s%s", c.At.Line, c.Unplayed, c.Unbroken)
@@ -32,6 +27,16 @@ func solves(t *testing.T, src string) {
 	if slices.Sort(got); !slices.Equal(got, want) {
 		t.Errorf("traces to lines %v, want %v:\n%s", got, want, src)
 	}
+}
+
+// failing are the lines of src that end in "// fails".
+func failing(src string) (lines []int) {
+	for i, line := range strings.Split(src, "\n") {
+		if strings.HasSuffix(line, "// fails") {
+			lines = append(lines, i+1)
+		}
+	}
+	return lines
 }
 
 // stepping is a machine whose first step runs body, with any n and i 0; its next step runs function next, if body goes on to it.
@@ -141,6 +146,9 @@ func TestSolvedEvent(t *testing.T) {
 		"in a seq":        event("if (sizeof(s) == 1) {\nassert s[0] != null; // fails\n}"),
 		"in any":          event("x = a;\nassert x != null; // fails"),
 		"given to a pure": event("if (a == null) {\nassert ok(a); // fails\n}\nif (b == eB) {\nassert ok(b); // fails\n}"),
+		"no message":      event("assert a == eNext || a == eB || a == halt || a == null;\nassert a == eNext || a == halt || a == null; // fails"),
+		"none in a seq":   event("if (sizeof(s) == 1) {\nassert s[0] == eNext || s[0] == eB || s[0] == halt || s[0] == null;\n}"),
+		"none in a tuple": event("assert t.e == eNext || t.e == eB || t.e == halt || t.e == null;"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -97,7 +97,7 @@ type query struct {
 	keyed   map[term]bool   // the keys seqs described so far
 	sized   map[term]bool   // the collections said empty iff they have no keys
 	counted map[term]bool   // the keys seqs a count reads: said empty for the empty collection
-	formed  map[term]term   // the values read out of collections and tuples said well formed, and on which paths
+	formed  map[readAs]term // the values read out of collections and tuples said well formed, and on which paths
 	empties map[string]term // an empty set or map per sort, said by a quantifier
 	text    map[term]string // terms printed
 	asserts []string        // hyps' assert commands, printed once the encoding is done: every obligation's script shares them
@@ -1339,11 +1339,11 @@ func (x *exec) declare(st *sstate, body Stmt) {
 	})
 }
 
-// kinded assumes v, of type t, holds machines of t's kinds or null, as the type checker lets no other into a variable
-// of type t; nothing for a type holding no machine (or t nil), so other values' queries don't change.
+// kinded assumes v holds only what a variable of type t can: machines of t's kinds or null, and events that are no
+// messages. Nothing for a type holding neither (or t nil).
 func (x *exec) kinded(t *ty, v term) {
-	if hasMachine(t) && x.self != nil {
-		x.q.assume(x.v.typed(t, v, x.self.Pos))
+	if (hasMachine(t) || hasKind(t, kEvent)) && x.self != nil {
+		x.q.assume(x.v.typed(t, v, true, x.self.Pos))
 	}
 }
 
@@ -1764,6 +1764,12 @@ func (x *exec) expr(st *sstate, e Expr) term {
 	return v
 }
 
+// readAs is a value read, and whether it has events that the program holds: they are no messages, unlike a proof's.
+type readAs struct {
+	v    term
+	held bool
+}
+
 // formed assumes v, read out of a collection, tuple or machine, is one a program can hold, which nothing says of a value in a
 // map of seqs. After a recast, only on st's paths: one that isn't run may give any machine.
 func (x *exec) formed(st *sstate, t *ty, v term, pos Pos) {
@@ -1774,38 +1780,39 @@ func (x *exec) formed(st *sstate, t *ty, v term, pos Pos) {
 	if x.q.recast {
 		on = st.pc
 	}
-	if said, ok := x.q.formed[v]; ok && (said == smtTrue || said == on) {
+	read := readAs{v, !x.logical && hasKind(t, kEvent)}
+	if said, ok := x.q.formed[read]; ok && (said == smtTrue || said == on) {
 		return
 	}
-	if f := x.v.typed(t, v, pos); f != smtTrue {
+	if f := x.v.typed(t, v, read.held, pos); f != smtTrue {
 		if x.q.formed == nil {
-			x.q.formed = map[term]term{}
+			x.q.formed = map[readAs]term{}
 		}
-		x.q.formed[v] = on
+		x.q.formed[read] = on
 		x.q.assume(implies(on, f))
 	}
 }
 
 // typed is sorts.typed; in a finite world, but for seqs and for sets and maps over unbounded sorts, which boundKeys
 // types as it spells them out, and with the machines that sets hold and maps are keyed by typed too.
-func (v *verifier) typed(t *ty, x term, pos Pos) term {
-	if v.finite == 0 || t.kind == kPerm {
-		return v.s.typed(t, x, pos)
+func (v *verifier) typed(t *ty, x term, held bool, pos Pos) term {
+	if v.finite == 0 || t.kind == kPerm || t.kind == kEvent {
+		return v.s.typed(t, x, held, pos)
 	}
 	var out []term
 	switch t.kind {
 	case kTuple, kNamed:
 		for i, e := range t.elems {
-			out = append(out, v.typed(e, v.s.field(t, i, x, pos), pos))
+			out = append(out, v.typed(e, v.s.field(t, i, x, pos), held, pos))
 		}
 	case kSet, kMap:
 		if v.s.keySort(keyOf(t), pos) != sortM {
 			break
 		}
 		for _, r := range v.domain(sortM) {
-			is := v.typed(keyOf(t), r, pos)
+			is := v.typed(keyOf(t), r, held, pos)
 			if t.kind == kMap {
-				is = and(is, v.typed(t.elem, optVal(v.s.of(t.elem, pos), sel(x, r), v.s), pos))
+				is = and(is, v.typed(t.elem, optVal(v.s.of(t.elem, pos), sel(x, r), v.s), held, pos))
 			}
 			if is != smtTrue {
 				out = append(out, implies(v.s.has(x, t, r, pos), is))
@@ -2863,7 +2870,11 @@ func (x *exec) foreign(st *sstate, f *FunDecl, args []term, pos Pos) term {
 	}
 	var ret term
 	if f.Ret != nil {
-		ret = x.choose(st, x.v.s.of(x.v.s.ty(f.Ret), pos), f.Name, pos)
+		t := x.v.s.ty(f.Ret)
+		ret = x.choose(st, x.v.s.of(t, pos), f.Name, pos)
+		if t.kind == kEvent { // the interpreter checks that a result is an event, but not a machine's kind
+			x.formed(st, t, ret, pos)
+		}
 		if f.RetName != "" {
 			frame.locals[f.RetName] = ret
 		}

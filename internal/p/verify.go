@@ -830,7 +830,7 @@ func (v *verifier) pureDefs() (pures []string, typing []term) {
 		}
 		for _, at := range product(args, math.MaxInt) {
 			call := v.pureTerm(d, at)
-			f := v.typed(v.s.ty(d.Ret), call, d.Pos)
+			f := v.typed(v.s.ty(d.Ret), call, v.prog.codePures[d], d.Pos)
 			if f == smtTrue { // its type has nothing to say, at any argument
 				break
 			}
@@ -935,15 +935,15 @@ func (v *verifier) fresh(q *query) *globals {
 				s := v.s.of(t, vs.Pos)
 				if m.Spec {
 					vars[n] = q.fresh(s, m.Name+"."+n)
-					q.assume(v.typed(t, vars[n], vs.Pos))
+					q.assume(v.typed(t, vars[n], true, vs.Pos))
 				} else {
 					vars[n] = q.fresh("(Array "+sortM+" "+s+")", m.Name+"."+n)
 					for _, r := range v.refs() {
-						q.assume(v.typed(t, sel(vars[n], r), vs.Pos))
+						q.assume(v.typed(t, sel(vars[n], r), true, vs.Pos))
 					}
 					if v.finite == 0 {
 						r := boundVar("r")
-						if f := v.typed(t, sel(vars[n], r), vs.Pos); f != smtTrue {
+						if f := v.typed(t, sel(vars[n], r), true, vs.Pos); f != smtTrue {
 							q.assume(forall(r, sortM, f))
 						}
 					}
@@ -1312,11 +1312,11 @@ func (v *verifier) take(q *query, pre *globals, h handler, l, this term, kept []
 	switch { // what the handler gets is typed
 	case ev != "":
 		if p := v.s.payload(ev); p != nil {
-			q.assume(v.typed(p, payOf(v.s, ev, l), at))
+			q.assume(v.typed(p, payOf(v.s, ev, l), true, at))
 		}
 	case h.wait == nil:
 		if a := v.s.entryArg(s); a != nil {
-			q.assume(v.typed(a, app(sym("arg", m.Name, s.Name), actionOf(l)), at))
+			q.assume(v.typed(a, app(sym("arg", m.Name, s.Name), actionOf(l)), true, at))
 		}
 	}
 	var fall *sstate

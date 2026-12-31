@@ -14,6 +14,9 @@ such as an install script, has none.
 
 ## Bug fixes
 
+- `pogo verify`: a variable of type `event` holds null or an event, never a message. An assert such as `ev == eA || ev == halt || ev == null`
+  was refuted with a trace that no run has.
+
 ## Docs
 
 ## Chores

@@ -24,7 +24,7 @@ func (v *verifier) startSpecs(q *query, g *globals) (after *globals, fails []tar
 			arg = v.s.zero(a, sp.Start.Pos)
 		} else if a != nil {
 			arg = q.fresh(v.s.of(a, sp.Start.Pos), "startArg")
-			q.assume(v.typed(a, arg, sp.Start.Pos))
+			q.assume(v.typed(a, arg, true, sp.Start.Pos))
 		}
 		on := len(q.obs)
 		st = x.specEnter(st, sp.Start, arg, sp.Start.Pos)

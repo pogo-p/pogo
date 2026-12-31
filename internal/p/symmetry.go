@@ -131,14 +131,15 @@ func (v *verifier) asymmetric() bool {
 }
 
 // hasMachine says a value of type t may hold a machine.
-func hasMachine(t *ty) bool {
+func hasMachine(t *ty) bool { return hasKind(t, kPerm, kMachine, kAny) }
+
+// hasKind says t is of one of kinds, or holds such a type.
+func hasKind(t *ty, kinds ...tyKind) bool {
 	if t == nil {
 		return false
 	}
-	if t.kind == kPerm || t.kind == kMachine || t.kind == kAny || hasMachine(t.elem) || hasMachine(t.key) {
-		return true
-	}
-	return slices.ContainsFunc(t.elems, hasMachine)
+	return slices.Contains(kinds, t.kind) || hasKind(t.elem, kinds...) || hasKind(t.key, kinds...) ||
+		slices.ContainsFunc(t.elems, func(e *ty) bool { return hasKind(e, kinds...) })
 }
 
 // symmetry is the explicit search's machines that renaming may swap: groups of ids of one kind, ascending.

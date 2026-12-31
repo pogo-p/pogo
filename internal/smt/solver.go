@@ -225,6 +225,10 @@ func Tuning() []string {
 	return []string{"(set-option :arrays-exp true)", "(set-option :enum-inst true)"}
 }
 
+// PlainArrays undoes Tuning's extended array solver, which leaves unknown some queries that cvc5 proves at once without
+// it, such as with a tuple of maps stored. cvc5 then refuses constant arrays.
+func PlainArrays() []string { return []string{"(set-option :arrays-exp false)"} }
+
 // RawTuning turns off cvc5's simplifier, for a query too big for it: it checks no time limit.
 func RawTuning() []string { return []string{"(set-option :simplification none)"} }
 

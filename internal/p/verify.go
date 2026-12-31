@@ -1819,6 +1819,11 @@ func sizeTuning(body []string) []string {
 	return nil
 }
 
+// constArray reports whether cmds have a constant array.
+func constArray(cmds []string) bool {
+	return slices.ContainsFunc(cmds, func(cmd string) bool { return strings.Contains(cmd, "(as const ") })
+}
+
 // solveOne runs c in a fresh solver, killed mid-way if a trace or another command makes c moot. Others race it, each
 // after portfolioDelay or an unknown: one with the goals as its only hypotheses, one without models (cvc5 is many times
 // faster either way on different queries), and two tuned for updated arrays, of which the first assumes the premises
@@ -1916,7 +1921,11 @@ func solveOne(ctx context.Context, bin string, prelude []string, c check, lim li
 	attempts = append(attempts, &attempt{start: smt.StartOnceModelless, cmds: cmds, again: true})
 	lean(before, smt.UpdateTuning())
 	if !c.consistent {
-		attempts = append(attempts, &attempt{start: smt.StartOnce, cmds: cmds, tuning: smt.UpdateTuning()})
+		tuning := smt.UpdateTuning()
+		if !constArray(prelude) && !constArray(cmds) {
+			tuning = append(tuning, smt.PlainArrays()...)
+		}
+		attempts = append(attempts, &attempt{start: smt.StartOnce, cmds: cmds, tuning: tuning})
 	}
 	// split asks a's cases in turn from the first not yet proved, in one solver: a fresh one waits for a slot
 	split := func(s *smt.Solver, a *attempt, left time.Duration) (smt.Result, error) {
@@ -2468,9 +2477,10 @@ func inspect1(e Expr, f func(Expr), inspect func(Expr)) {
 }
 
 // dump writes each obligation as a standalone SMT-LIB script with exactly the commands solveOne's first solver gets
-// for the whole check (a big one's near scripts, and those racing it, lack produce-models or some assumptions): the options every solver starts with, the timeout, the tuning, the
-// prelude, its check and check-sat. NNN-MM.smt2 is job NNN's obligation MM, NNN-MM.retry.smt2 what is asked if the
-// solver rejects that; the last of them is asked once more without the mbqi option if that is rejected too.
+// for the whole check (a big one's near scripts, and those racing it, lack some assumptions or have other options): the
+// options every solver starts with, the timeout, the tuning, the prelude, its check and check-sat. NNN-MM.smt2 is job
+// NNN's obligation MM, NNN-MM.retry.smt2 what is asked if the solver rejects that; the last of them is asked once more
+// without the mbqi option if that is rejected too.
 func dump(dir string, prelude []string, jobs []job, checks []check, refs [][]int, lim limits) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err

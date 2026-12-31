@@ -283,7 +283,7 @@ that takes more than 1 s gets company: the next way starts each second, or as so
    `verify.split-cases` (8) cases; an obligation left unknown where that left a variable out gets a hint naming the setting;
 4. with every assumption, but not asking for models, for which cvc5 takes another strategy;
 5. without the premises after the step, and with cvc5's extended rewriting of quantifiers;
-6. with every assumption and that rewriting.
+6. with every assumption and that rewriting, and without cvc5's extra array solver, unless the check has a constant array.
 
 The first `unsat` proves it. `sat` counts only from the ways with every assumption. Each way gets 5 s before the first,
 third and fourth get the rest of `verify.timeout`, if they ran out of time and didn't give up. With a `verify.timeout` up to

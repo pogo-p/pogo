@@ -26,6 +26,24 @@ init-condition forall (x: M) :: sizeof(x.s) == 0 && sizeof(x.m) != 0;
 Theorem T { invariant empty: forall (x: M) :: sizeof(x.s) == 0 && !(sizeof(x.m) == 0); }
 Proof { prove T; prove default using T; }
 `, "sizeof(x.m) != 0;", "true;"},
+	// a tuple of maps stored: only the attempt without cvc5's extended array solver proves it
+	{"tuple of maps", `
+type tState;
+pure bad(s: tState): bool;
+pure path(): (n: int, at: map[int, tState]);
+axiom path().n >= 0 && bad(path().at[path().n]);
+axiom forall (i: int) :: 0 <= i && i <= path().n ==> i in path().at;
+machine Search {
+    var t: int; var k: int;
+    var p: (n: int, at: map[int, tState]);
+    start state Begin { entry { p = path(); goto Walking; } }
+    state Walking { }
+}
+init-condition forall (s: Search) :: s.t == 0 && s.k == 0;
+Lemma zero { invariant begin: forall (s: Search) :: s is Begin ==> s.t == 0 && s.k == 0; }
+Lemma ends { invariant end: forall (s: Search) :: s is Walking ==> bad(s.p.at[s.p.n + s.t]); }
+Proof { prove zero; prove ends using zero; }
+`, "path().n >= 0 && bad(path().at[path().n])", "path().n >= 0"},
 	// a rule on what a step didn't write is proved without the solver; the same words after a write aren't the same rule
 	{"kept goal", `
 event eOne;

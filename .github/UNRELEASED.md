@@ -10,6 +10,8 @@ such as an install script, has none.
 
 ## Bug fixes
 
+- `pogo verify`: more proofs about maps inside tuples, that ended as unknown.
+
 ## Docs
 
 ## Chores

@@ -184,7 +184,20 @@ const (
 	doesSend
 	doesReceive
 	doesNondet
+	doesAssert // or assumes
+	doesAssign // to a machine's variable
+	doesLoop
+	doesRecurse
+
+	doesOutside = doesAssert - 1 // what no proof may call, whatever runs the program
 )
+
+// unprovable says what a proof's function does that isn't computing a value, by its lowest effect bit.
+var unprovable = map[int]string{
+	doesRaise: "raises an event", doesChangeState: "changes state", doesCreate: "creates machines", doesSend: "sends", doesReceive: "receives",
+	doesNondet: "makes a nondeterministic choice", doesAssert: "asserts or assumes", doesAssign: "assigns to a machine's variable",
+	doesLoop: "loops", doesRecurse: "calls itself",
+}
 
 type funInfo struct {
 	owner   *MachineDecl // nil: a global function
@@ -213,6 +226,8 @@ type checker struct {
 	proof    int  // inside a proof context (invariant, pure body, axiom, contract, loop invariant, assert, assume)
 
 	proofCalls []*CallExpr // of functions, in invariants and other proof declarations
+	stated     bool        // in a function's contract or loop invariant
+	innerCalls []*CallExpr // of functions, in those and in the quantifiers of an assert or assume
 
 	quants []*QuantExpr // the quantifiers being checked, innermost last
 }
@@ -223,6 +238,15 @@ func (c *checker) inProof(e Expr) {
 	c.proof++
 	defer func() { c.proof-- }()
 	c.is(tyBool, e)
+}
+
+// states checks a function's contract or loop invariants.
+func (c *checker) states(es []Expr) {
+	defer func(was bool) { c.stated = was }(c.stated)
+	c.stated = true
+	for _, e := range es {
+		c.try(e, func() { c.inProof(e) })
+	}
 }
 
 // proofOnly rejects a proof construct outside a proof context.
@@ -402,7 +426,7 @@ func (c *checker) addFun(f *FunDecl, owner *MachineDecl, role int) {
 func (c *checker) try(n Node, f func()) {
 	saved := *c
 	if !c.prog.try(n, f) {
-		saved.proofCalls = c.proofCalls
+		saved.proofCalls, saved.innerCalls = c.proofCalls, c.innerCalls
 		*c = saved
 	}
 }
@@ -586,9 +610,7 @@ func (c *checker) body(f *FunDecl) {
 		if f.RetName != "" && f.Ret != nil {
 			c.vars[f.RetName] = c.known(f.Ret)
 		}
-		for _, e := range slices.Concat(f.Requires, f.Ensures) {
-			c.try(e, func() { c.inProof(e) })
-		}
+		c.states(slices.Concat(f.Requires, f.Ensures))
 		return
 	}
 	c.declare(f)
@@ -741,11 +763,13 @@ func (c *checker) stmtAt(s Stmt) {
 		if s.Msg != nil {
 			c.told(s.Msg)
 		}
+		c.fi.does |= doesAssert
 	case *AssumeStmt:
 		c.inProof(s.Cond)
 		if s.Msg != nil {
 			c.told(s.Msg)
 		}
+		c.fi.does |= doesAssert
 	case *PrintStmt:
 		c.told(s.X)
 	case *SendStmt:
@@ -809,6 +833,7 @@ func (c *checker) inAnyOrder(e Expr) {
 }
 
 func (c *checker) loop(body Stmt) {
+	c.fi.does |= doesLoop
 	c.loops++
 	c.stmt(body)
 	c.loops--
@@ -860,9 +885,7 @@ func (c *checker) over(s *ForeachStmt) {
 	if t.kind != kSeq && !shadowed {
 		c.vars[loopVisited] = &ty{kind: kSet, elem: elem}
 	}
-	for _, inv := range s.Invariants {
-		c.try(inv, func() { c.inProof(inv) })
-	}
+	c.states(s.Invariants)
 	if !shadowed {
 		delete(c.vars, loopVisited)
 	}
@@ -995,6 +1018,10 @@ func (c *checker) lvalueAt(e Expr) *ty {
 			panic(errAt(e.Pos, "can't assign into an element of %s", t))
 		}
 		return t.elem
+	case *IdentExpr:
+		if e.Kind == MachineVar {
+			c.fi.does |= doesAssign
+		}
 	}
 	return c.expr(e)
 }
@@ -1278,6 +1305,9 @@ func (c *checker) call(e *CallExpr) *ty {
 			c.proofCalls = append(c.proofCalls, e)
 		} else {
 			c.funs[e.Fun].callers = append(c.funs[e.Fun].callers, c.f)
+			if c.stated || len(c.quants) > 0 {
+				c.innerCalls = append(c.innerCalls, e)
+			}
 		}
 		if e.Fun.Ret == nil {
 			return tyNull
@@ -1413,6 +1443,7 @@ func (c *checker) cast(e *CastExpr) *ty {
 // propagate spreads each function's effects to its callers, then applies P's restrictions on specs and on
 // transition and exit handlers.
 func (c *checker) propagate() {
+	c.markRecursion()
 	var stack []*FunDecl
 	for _, f := range c.order {
 		if c.funs[f].does != 0 {
@@ -1430,8 +1461,15 @@ func (c *checker) propagate() {
 		}
 	}
 	for _, e := range c.proofCalls {
-		if c.funs[e.Fun].does != 0 {
+		if c.funs[e.Fun].does&doesOutside != 0 {
 			c.prog.note(errAt(e.Pos, "a proof can't call %s: it sends, receives, creates machines, changes state or makes a nondeterministic choice", e.Name))
+		}
+	}
+	for _, e := range slices.Concat(c.proofCalls, c.innerCalls) {
+		if does := c.funs[e.Fun].does; does != 0 {
+			c.prog.unprovable = unsupported(e.Pos, "a proof calling %s, which %s: write it as a pure function",
+				e.Name, unprovable[does&-does])
+			break
 		}
 	}
 	for _, f := range c.order {
@@ -1441,6 +1479,30 @@ func (c *checker) propagate() {
 		}
 		if fi.does&(doesChangeState|doesRaise) != 0 && fi.roles&(roleExit|roleTransition) != 0 {
 			c.prog.note(errAt(f.Pos, "an exit or transition handler can't raise or change state"))
+		}
+	}
+}
+
+// markRecursion marks the functions that call themselves, through others too, or call one that does: what is left after taking
+// away, again and again, those whose callees are all gone.
+func (c *checker) markRecursion() {
+	left := map[*FunDecl]int{} // calls to functions not taken away
+	for _, f := range c.order {
+		for _, g := range c.funs[f].callers {
+			left[g]++
+		}
+	}
+	gone := slices.DeleteFunc(slices.Clone(c.order), func(f *FunDecl) bool { return left[f] > 0 })
+	for i := 0; i < len(gone); i++ {
+		for _, g := range c.funs[gone[i]].callers {
+			if left[g]--; left[g] == 0 {
+				gone = append(gone, g)
+			}
+		}
+	}
+	for f, n := range left {
+		if n > 0 {
+			c.funs[f].does |= doesRecurse
 		}
 	}
 }

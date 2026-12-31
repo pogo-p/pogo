@@ -89,6 +89,7 @@ type Program struct {
 	codePures   map[*PureDecl]bool     // the pure functions code (not a proof) calls
 	tol         *tolerance             // set while analysing; nil: the first error ends the work
 	started     bool                   // a proof uses started, so the bookkeeping counts start gotos
+	unprovable  error                  // a proof calls a function that does more than compute: Verify's to report
 
 	choosesFairly bool            // some choose names the values a fair run takes
 	unordered     map[string]bool // files marked unorderedMark

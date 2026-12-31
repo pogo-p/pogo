@@ -285,6 +285,9 @@ func (prog *Program) newVerifier(o VerifyOptions) *verifier {
 func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResult, err error) {
 	defer func() { err = withCode(prog.srcs, err) }()
 	defer catch(&err) // encoding stops at the first construct it can't handle
+	if prog.unprovable != nil {
+		return nil, prog.unprovable
+	}
 	if !o.Strategy.Proves() && o.Machines == 0 {
 		return nil, errors.New("the search strategy needs a world to search: machines > 0")
 	}

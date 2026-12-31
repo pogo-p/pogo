@@ -17,6 +17,13 @@ P has no invariants for `while`, so past the exact iterations pogo may know litt
 **Why:** a proof has to cover any number of iterations and calls. **What to do:** give a `foreach` invariants, or raise
 `verify.unroll`.
 
-The error "the verifier can't handle ..." names the construct and its position. No valid program should reach it.
+The error "the verifier can't handle ..." names the construct and its position. No valid program should reach it, with one
+exception, which P's verifier doesn't take either.
+
+A proof may not call a `fun` that does more than compute. This covers invariants, other proof declarations, loop invariants
+and quantifiers. Such a function asserts, assumes, assigns to a machine's variable, loops, calls itself or chooses.
+
+**Why:** proofs assume invariants, and would assume with them what such a function claims or changes. **What to do:** write
+it as a `pure` function, which may call itself.
 
 [How these are encoded](../internals/verify.md#waiting-recursion-and-raised-events).

@@ -1117,7 +1117,7 @@ init-condition forall (m: M) :: m.n == 0;
 invariant none: forall (m: M) :: m.n == 0;
 Proof { prove none; }
 `)
-	if out := pogo(t, 1, append(vset("workers=2", "timeout=8s"), src)...); !strings.Contains(out, "M(1) in S takes e 1") {
+	if out := pogo(t, 1, append(vset("workers=2", "timeout=8s"), src)...); !strings.Contains(out, ") in S takes e 1") { // either machine
 		t.Errorf("no trace: %s", out)
 	}
 }

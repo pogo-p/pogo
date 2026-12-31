@@ -278,12 +278,12 @@ func (v *verifier) explore(ctx context.Context, bin string, w world, invs []*Inv
 			why = "the solver gave up on an initial state"
 			break
 		}
-		pin, skip, err := x.start(s, u)
+		state, skip, err := x.start(s, u)
 		if err != nil {
 			return x.result(w, nil, "", false), err
 		}
 		if r != nil { // a state of the relaxed world: an initial state only if it meets what was relaxed
-			res, err := r.check(smt.Riding(ctx), bin, bnd.timeout, !u.plain, s, pin) // s holds this world's slot
+			res, err := r.check(smt.Riding(ctx), bin, bnd.timeout, !u.plain, s, *state) // s holds this world's slot
 			if err != nil {
 				return x.result(w, nil, "", false), err
 			}
@@ -332,7 +332,7 @@ func (v *verifier) explore(ctx context.Context, bin string, w world, invs []*Inv
 				return res, err
 			}
 		}
-		blocks = append(blocks, "(assert "+not(pin).String()+")")
+		blocks = append(blocks, "(assert "+not(state.term()).String()+")")
 	}
 	why = cmp.Or(why, x.unchecked)
 	res := x.result(w, out, why, drained && why == "" && x.seen.len() > 0)
@@ -377,20 +377,20 @@ func (v *verifier) openPures() []string {
 	return out
 }
 
-// start loads the solver's initial state into a fresh run, and returns the assertion that fixes it; skip when the
+// start loads the solver's initial state into a fresh run, and returns what it is; skip when the
 // model holds a value no P value is (an infinite set or map).
-func (x *explorer) start(s *smt.Solver, u *unrolling) (pin term, skip bool, err error) {
+func (x *explorer) start(s *smt.Solver, u *unrolling) (state *pins, skip bool, err error) {
 	p := x.v.s.printer(x.kinds, 1)
 	raw, err := u.rawState(s, u.gs[0], x.kinds)
 	if err != nil {
 		return nil, false, err
 	}
 	terms, _ := u.gs[0].stateTerms(slices.Concat(x.kinds, x.v.s.specs()))
-	var same []term
+	state = &pins{v: x.v}
 	k := 0
 	for _, vals := range raw.vals {
 		for _, val := range vals {
-			same = append(same, u.v.sameAs(terms[k], val, u.keys))
+			state.add(terms[k], val, u.keys)
 			k++
 		}
 	}
@@ -399,7 +399,7 @@ func (x *explorer) start(s *smt.Solver, u *unrolling) (pin term, skip bool, err 
 		return nil, false, err
 	}
 	for i, t := range terms {
-		same = append(same, u.v.sameAs(t, vals[i], nil)) // no bound on a param's or a pure function's keys
+		state.add(t, vals[i], nil) // no bound on a param's or a pure function's keys
 	}
 	table, raws, err := x.modelPures(s, p)
 	if err != nil {
@@ -411,15 +411,14 @@ func (x *explorer) start(s *smt.Solver, u *unrolling) (pin term, skip bool, err 
 		b = appendValue(b, v)
 	}
 	paramsID := maphash.Bytes(x.seed, b)
-	if table != nil { // the pures join the pin: blocking it lists every table too
+	if table != nil { // the pures join the state: blocking it lists every table too
 		for i, a := range table.apps {
-			same = append(same, u.v.sameAs(a.t, raws[i], nil))
+			state.add(a.t, raws[i], nil)
 			b = appendValue(b, table.tables[0][i])
 		}
 		lookup = func(name string, args []Value) (Value, bool) { return table.value(0, name, args) }
 	}
 	given := maphash.Bytes(x.seed, b)
-	pin = and(same...)
 	var mu sync.Mutex // the workers share the pures the solver gives
 	pures := map[string]Value{}
 	for i := range x.ws {
@@ -447,13 +446,13 @@ func (x *explorer) start(s *smt.Solver, u *unrolling) (pin term, skip bool, err 
 		}
 		model := raw.model(p, x.kinds)
 		if why := model.load(w.r); why != "" {
-			return pin, true, nil
+			return state, true, nil
 		}
 		w.rp.sent, w.rp.flying, w.rp.pending, w.rp.count = model.sent, model.flying, model.pending, model.count
 		w.world, w.params, w.given = table, paramsID, given
 		x.ws[i] = w
 	}
-	return pin, false, nil
+	return state, false, nil
 }
 
 // startSpecs runs the specs' start entries from the initial state loaded: whether a run goes on from there, and if not, the
@@ -486,7 +485,7 @@ func (v *verifier) testParams(s *smt.Solver, p printer) (params []Value, terms [
 	for _, n := range slices.Sorted(maps.Keys(v.prog.Params)) {
 		d := v.prog.Params[n]
 		params[d.Index] = Default(d.Type)
-		if _, used := v.s.params[n]; used {
+		if _, used := v.s.params.idx[n]; used {
 			terms, idx = append(terms, con("param", n)), append(idx, d.Index)
 		}
 	}
@@ -566,7 +565,7 @@ func boundingKeys(t term, a array, keys []keyConst) []term {
 
 // sameIn says t has model value val, comparing the arrays in a seq, option or tuple by sameAt.
 func (v *verifier) sameIn(t term, val smt.Sexp, depth int, keys []keyConst) term {
-	if !val.IsList || len(val.List) < 2 || val.List[0].IsList || !holdsConst(val) {
+	if !val.IsList || len(val.List) < 2 || val.List[0].IsList || !byParts(val) {
 		return eq(t, atom(val.String()))
 	}
 	c := v.s.ctors[bare(val.List[0].Atom)]
@@ -583,15 +582,16 @@ func (v *verifier) sameIn(t term, val smt.Sexp, depth int, keys []keyConst) term
 	return and(out...)
 }
 
-// holdsConst says model value v holds a constant array, (as const ...), which cvc5 can't equate whole.
-func holdsConst(v smt.Sexp) bool {
+// byParts says model value v is compared part by part: it holds a constant array, (as const ...), which cvc5 can't equate whole, or
+// a variable of pins, whose value it finds only where one is equated alone.
+func byParts(v smt.Sexp) bool {
 	if !v.IsList {
-		return false
+		return strings.HasPrefix(v.Atom, foreignPrefix)
 	}
 	if l := v.List; len(l) >= 2 && l[0].IsList && len(l[0].List) >= 2 && l[0].List[0].Atom == "as" && l[0].List[1].Atom == "const" {
 		return true
 	}
-	return slices.ContainsFunc(v.List, holdsConst)
+	return slices.ContainsFunc(v.List, byParts)
 }
 
 // stateTerms are the terms for g's machines and specs: each one's state, then its variables, whose names are per machine

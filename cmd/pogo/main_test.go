@@ -824,6 +824,22 @@ func TestVerifyBeforeEndlessLoop(t *testing.T) {
 	})
 }
 
+// TestVerifyAbstractNull: a trace shows null of an abstract type as null, and the interpreter confirms it.
+func TestVerifyAbstractNull(t *testing.T) {
+	runVariants(t, "type T;\nmachine M { var a: T; start state S { entry { assert a != null; } } }\nProof { prove default; }\n", []variant{
+		{"null", "", "", vset("strategy=search", "machines=1", "explore=0"), 1,
+			"the last one fails\n     initial\n          M(1) S, a = null\n"},
+	})
+}
+
+// TestVerifyAbstractExplored: the explicit search has all states of a program with an abstract type.
+func TestVerifyAbstractExplored(t *testing.T) {
+	runVariants(t, "type T;\nmachine M { var a: T; var b: T; start state S { entry { assert a == a; } } }\nProof { prove default; }\n", []variant{
+		{"holds", "", "", vset("strategy=search", "machines=1"), 1, "\nnot verified, but model-checked: "},
+		{"fails", "a == a", "a == b", vset("strategy=search", "machines=1"), 1, "explored: the interpreter takes these steps, and the last one fails"},
+	})
+}
+
 // TestVerifyExploreTimeout: a queue growing without end stops the explicit search at verify.explore-timeout, which
 // --set overrides, and the report says so.
 func TestVerifyExploreTimeout(t *testing.T) {

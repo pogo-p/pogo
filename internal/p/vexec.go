@@ -1859,7 +1859,7 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 				return x.v.s.eventVal(string(v), e.Pos)
 			}
 		case GlobalParam: // any value a test may give it
-			x.v.s.params[e.Name] = x.sortOf(e)
+			x.v.s.params.add(e.Name, x.sortOf(e))
 			return con("param", e.Name)
 		default:
 		}
@@ -2895,6 +2895,11 @@ func (x *exec) quant(st *sstate, e *QuantExpr) term {
 			}
 		}
 		switch {
+		case ty.kind == kForeign && x.v.finite > 0: // null aside: the solver then tries the sort's values
+			sort = sym("value", ty.name)
+			bv := sortedVar(sym("b", b.Name), sort)
+			doms[i] = []term{x.v.s.zero(ty, e.Pos), app(sym("val", "F", ty.name), bv)}
+			vars, sorts = append(vars, bv), append(sorts, sort)
 		case doms[i] == nil:
 			bv := sortedVar(sym("b", b.Name), sort)
 			doms[i] = []term{bv}

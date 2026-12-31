@@ -21,6 +21,11 @@ such as an install script, has none.
   marked `NOT REPLAYED`.
 - `pogo verify`: the search with the solver finds an assert that fails before an endless loop in the same step, and confirms a trace through
   a loop where the interpreter runs it to the same states.
+- `pogo verify`: a trace with an abstract type (`type T;`) shows its null as `null`, and is confirmed, also where a pure function without a body
+  is given one of its values. The search with the solver handles a `seq` of such a type.
+- `pogo verify`: the explicit search explores programs with abstract types, instead of stopping at `the solver failed on an initial state:
+  Parse Error`.
+- `pogo verify`: a search of several worlds at once no longer crashes now and then (`concurrent map writes`) with an abstract type.
 
 ## Docs
 

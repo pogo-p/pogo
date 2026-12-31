@@ -36,11 +36,16 @@ func solves(t *testing.T, src string) {
 
 // stepping is a machine whose first step runs body, with any n and i 0; its next step runs function next, if body goes on to it.
 func stepping(body string) string {
-	if !strings.Contains(body, "fun next()") {
-		body += "\n}\nfun next() {"
+	return steps("event eNext;\ninit-condition forall (m: M) :: m.i == 0;\n", "var n: int; var i: int;", "()", body)
+}
+
+// steps is stepping with decls before the machine, its vars, and what next takes.
+func steps(decls, vars, next, body string) string {
+	if !strings.Contains(body, "fun next(") {
+		body += "\n}\nfun next" + next + " {"
 	}
-	return "event eNext;\nmachine M { var n: int; var i: int; start state S { entry first; on eNext do next; }\nfun first() {\n" + body +
-		"\n} }\ninit-condition forall (m: M) :: m.i == 0;\nProof { prove default; }\n"
+	return decls + "machine M { " + vars + " start state S { entry first; on eNext do next; }\nfun first() {\n" + body +
+		"\n} }\nProof { prove default; }\n"
 }
 
 // TestSolvedSeveralFail: of a step's assertions that can fail, each has a trace that passes those before it.
@@ -78,6 +83,39 @@ func TestSolvedEndless(t *testing.T) {
 		"before a loop of any size": stepping("assert n > 0; // fails\nwhile (i < n) { i = i + 1; }"),
 		"in a spec's start": "event e;\nspec A observes e { start state S { entry {\nassert false; // fails\nwhile (true) { }\n} } }\n" +
 			"machine M { start state S { entry { send this, e; } ignore e; } }\nProof { prove default; }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			solves(t, src)
+		})
+	}
+}
+
+// TestSolvedAbstract: a trace has the values of an abstract type (`type T;`), null among them, as the interpreter does.
+func TestSolvedAbstract(t *testing.T) {
+	const types = "type T;\ntype K;\nevent eNext: T;\npure good(x: T): bool;\npure one(): T;\npure follow(x: T): T;\npure whole(t: (x: T, n: int)): bool;\npure rank(x: T, n: int, y: K): int;\n"
+	abstract := func(body string) string {
+		return steps(types, "var a: T; var b: T; var k: K; var t: (x: T, n: int); var s: seq[T];", "(got: T)", body)
+	}
+	for name, src := range map[string]string{
+		"the first":               abstract("if (a == null) {\nassert b == null; // fails\n}"),
+		"the second":              abstract("if (a != null) {\nassert b != null; // fails\n}"),
+		"neither":                 abstract("if (a != null && b != null) {\nassert a == b; // fails\n}"),
+		"both":                    abstract("if (a == null && b == null) {\nassert a == b;\nassert a != b; // fails\n}"),
+		"of another type":         abstract("if (a == null) {\nassert k == null; // fails\n}"),
+		"in a tuple":              abstract("if (t.x == null) {\nassert a == null; // fails\n}"),
+		"in a seq":                abstract("if (sizeof(s) == 2) {\nassert s[0] == s[1]; // fails\nassert s[0] != null; // fails\n}"),
+		"in a payload":            abstract("send this, eNext, a;\n}\nfun next(got: T) {\nassert got != null; // fails\nassert got == a;"),
+		"assigned":                abstract("a = null;\nassert a == null;\nassert a != b; // fails"),
+		"default":                 abstract("assert default(T) == null;\nassert a != default(T); // fails"),
+		"given to a pure":         abstract("if (a == null) {\nassert good(a); // fails\n} else {\nassert good(a); // fails\n}"),
+		"given to a pure, of two": abstract("if (a != null && b != null && a != b) {\nassert good(a) == good(b); // fails\n}"),
+		"in a pure of several":    abstract("if (a != null && b != null && a != b && rank(a, -1, k) == 5) {\nassert rank(b, -1, k) == 5; // fails\n}"),
+		"in a pure of a tuple":    abstract("if (t.x != a && a != null && t.x != null) {\nassert whole(t) == whole((x = a, n = t.n)); // fails\n}"),
+		"in a pure of a pure":     abstract("if (a != null) {\nassert follow(follow(a)) == a; // fails\nassert follow(a) != null; // fails\n}"),
+		"from a pure":             abstract("if (one() == null) {\nassert good(one()); // fails\n}\nassert a == one(); // fails"),
+		"in a spec": types + "spec Seen observes eNext { start state S { on eNext do (got: T) {\nassert got != null; // fails\n} } }\n" +
+			"machine M { var a: T; start state S { entry { send this, eNext, a; } ignore eNext; } }\nProof { prove default; }\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

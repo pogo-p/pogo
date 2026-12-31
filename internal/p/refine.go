@@ -56,6 +56,7 @@ type refiner struct {
 	u       *unrolling
 	targets []target            // per skipped init condition, where it breaks
 	paths   [][]map[string]bool // per skipped init condition, keyPaths
+	skipped []term              // the conditions themselves
 	added   int                 // instances added
 	fixed   world               // the world without them: a fixed state needs none
 	plain   bool                // cvc5 rejected a check with model-based instantiation: the rest go without
@@ -69,6 +70,7 @@ func newRefiner(w world) *refiner {
 		e := u.v.prog.Proofs.Inits[i]
 		invs = append(invs, &Invariant{Name: "init", Body: e, Pos: e.pos()})
 		r.paths = append(r.paths, keyPaths(e))
+		r.skipped = append(r.skipped, u.v.holds(u.q, u.gs[0], e))
 	}
 	r.targets = u.targetsAt(u.gs[0], invs)
 	n := len(u.q.hyps)
@@ -279,22 +281,21 @@ func intersect(a, b []interval) []interval {
 	return out
 }
 
-// check says whether the initial state pin fixes, model's, meets the skipped init conditions; where it breaks one, it
+// check says whether the initial state, model's, meets the skipped init conditions; where it breaks one, it
 // adds that one's instances where it breaks to the relaxation, which then excludes the state. Unknown: the solver
 // can't tell, or the instances run past maxInstances.
 func (r *refiner) check(ctx context.Context, bin string, timeout time.Duration, mbqi bool, model *smt.Solver,
-	pin term) (smt.Result, error) {
+	state pins) (smt.Result, error) {
 	keys := keyTexts(r.u.keys)
 	vals, err := model.Values(keys)
 	if err != nil {
 		return smt.Unknown, err
 	}
-	pins := []term{pin}
-	for i, k := range keys { // the keys too: otherwise the solver searches for keys that hold the state
-		pins = append(pins, eq(atom(k), atom(vals[i].String())))
+	alone := state.term()
+	for i, k := range r.u.keys { // the keys too: otherwise the solver searches for keys that hold the state
+		state.add(k.t, vals[i], nil)
 	}
-	pin = and(pins...)
-	fixed := "(assert " + pin.String() + ")"
+	fixed := "(assert " + state.term().String() + ")"
 	// One check for all conditions: the model shows which it breaks, the rest come up in later rounds.
 	viols := make([]term, len(r.targets))
 	ask := append([]string(nil), keys...)
@@ -332,21 +333,21 @@ func (r *refiner) check(ctx context.Context, bin string, timeout time.Duration, 
 		n := len(t.witnesses)
 		broke, witness := vals[0].String() == "true", vals[1:1+n]
 		vals = vals[1+n:]
-		switch {
-		case !broke:
-		case n == 0: // nothing to instantiate: exclude the state alone
-			r.u.q.assume(not(pin))
-			excluded = true
-		default:
-			for _, in := range r.u.breaking(r.u.quantified[j], r.paths[j], witness, keyVals) {
-				r.u.q.assume(r.u.instance(r.u.gs[0], in))
-				r.added++
-			}
+		if !broke || n == 0 {
+			continue
+		}
+		for _, in := range r.u.breaking(r.u.quantified[j], r.paths[j], witness, keyVals) {
+			r.u.q.assume(r.u.instance(r.u.gs[0], in))
+			r.added++
 			excluded = true
 		}
 	}
-	if !excluded { // the model broke one but read back as none: the state still goes
-		r.u.q.assume(not(pin))
+	if !excluded { // no instance to add: the state goes if no pure function or foreign type makes it meet the conditions
+		res, err := r.fixed.sat(ctx, bin, timeout, mbqi && !r.plain, "(assert "+alone.String()+")", r.u.q.assert(and(r.skipped...), Pos{}))
+		if err != nil || res != smt.Unsat {
+			return smt.Unknown, err
+		}
+		r.u.q.assume(not(alone))
 	}
 	if r.added > maxInstances {
 		return smt.Unknown, nil
@@ -362,10 +363,9 @@ func keyTexts(keys []keyConst) []string {
 	return out
 }
 
-// breaking are instances of init condition i where a model breaks it, its bound variables taking the values witness:
-// at the values, and each variable used as a key of sets or maps at paths, at their keys of its value (as the world's
-// keys take keyVals), up to maxBreaking. An instance at a key excludes it wherever it moves; one at a value catches
-// the values the condition names. Keys ascend in each set or map, so each holds at most one key of a value.
+// breaking are up to maxBreaking instances of init condition i where a model breaks it: at the values witness, which the condition
+// may name, and at the world's keys, at paths, that take them, as an instance at a key excludes it wherever it moves. A foreign
+// type's value has a name only at a key: none without.
 func (u *unrolling) breaking(i int, paths []map[string]bool, witness, keyVals []smt.Sexp) []inst {
 	lit := inst{init: i}
 	opts := make([][]instAt, len(witness))
@@ -377,6 +377,9 @@ func (u *unrolling) breaking(i int, paths []map[string]bool, witness, keyVals []
 			}
 		}
 		if len(opts[b]) == 0 {
+			if holdsForeign(val) {
+				return nil
+			}
 			opts[b] = []instAt{lit.at[b]}
 		}
 	}
@@ -384,7 +387,7 @@ func (u *unrolling) breaking(i int, paths []map[string]bool, witness, keyVals []
 	for _, at := range product(opts, maxBreaking) {
 		out = append(out, inst{init: i, at: at})
 	}
-	if !slices.ContainsFunc(out, func(in inst) bool { return slices.Equal(in.at, lit.at) }) {
+	if !slices.ContainsFunc(witness, holdsForeign) && !slices.ContainsFunc(out, func(in inst) bool { return slices.Equal(in.at, lit.at) }) {
 		out = append(out, lit)
 	}
 	return out

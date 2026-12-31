@@ -60,7 +60,7 @@ type sorts struct {
 	seqOfs   interned[string]      // the functions from SMT seqs of keys to P seqs, by seq number
 	empties  interned[*ty]         // arrays holding a default that isn't a value (a machine's), by element sort
 	anys     interned[string]      // the sorts wrapped in any
-	params   map[string]string     // test parameters used -> their sorts
+	params   interned[string]      // the sorts of the test parameters used, by name
 	recvIn   map[*MachineDecl]bool // machines that may receive
 	recvs    interned[*recvPoint]
 	awaited  interned[awaited]   // what rules ask with `waiting m for eX`
@@ -73,9 +73,8 @@ type sorts struct {
 	temps    int                 // temporaries lowering made
 	mods     map[modKey]modified // what statements may change
 	recasts  map[*PureDecl]bool
-	usesAny  bool
-	usesNull bool
-	foreign  map[string]bool
+	used     interned[string]    // sortAny and sortNull, once used
+	foreign  interned[string]    // the foreign types used
 	ctors    map[string]ctor     // each datatype constructor, by name without bars: what it means in P
 	finite   map[string][]string // the sorts of constants only (enums, kinds, states), by name without bars
 }
@@ -93,11 +92,10 @@ type ctor struct {
 }
 
 func newSorts(prog *Program) *sorts {
-	return &sorts{prog: prog, c: newChecker(prog), params: map[string]string{}, foreign: map[string]bool{},
-		ctors: map[string]ctor{}}
+	return &sorts{prog: prog, c: newChecker(prog), ctors: map[string]ctor{}}
 }
 
-// interned numbers values by key, in the order first added.
+// interned numbers values by key, in the order first added. Worlds encode at once: all their keys are added by then, so they only read.
 type interned[V any] struct {
 	idx  map[string]int
 	list []V
@@ -136,7 +134,7 @@ func (s *sorts) of(t *ty, pos Pos) string {
 	case kEnum:
 		return sym("E", t.enum.Name)
 	case kForeign:
-		s.foreign[t.name] = true
+		s.foreign.add(t.name, t.name)
 		return sym("F", t.name)
 	case kSet:
 		return "(Array " + s.keySort(t.elem, pos) + " Bool)"
@@ -145,10 +143,10 @@ func (s *sorts) of(t *ty, pos Pos) string {
 	case kSeq:
 		return sym("Q", s.seqN(t, pos))
 	case kAny:
-		s.usesAny = true
+		s.used.add(sortAny, sortAny)
 		return sortAny
 	case kNull:
-		s.usesNull = true
+		s.used.add(sortNull, sortNull)
 		return sortNull
 	case kTuple, kNamed:
 		return sym("T", strconv.Itoa(s.tuple(t, pos)))
@@ -242,17 +240,17 @@ func (s *sorts) seqOf(e *ty, pos Pos) string {
 // default isn't: those are constants, defined in the prelude.
 func (s *sorts) emptyArr(e *ty, pos Pos) term {
 	z, es := s.zero(e, pos), s.of(e, pos)
-	if !hasDefault(z, "") {
+	if !hasDefault(z, false) {
 		return app("(as const "+s.arrOf(e, pos)+")", z)
 	}
 	k, _ := s.empties.add(es, e)
 	return con("empty", strconv.Itoa(k))
 }
 
-// hasDefault says z holds a default or an empty array that is a constant, not a value, other than but.
-func hasDefault(z term, but string) bool {
-	return z.text != but && (strings.HasPrefix(z.text, "|default.") || strings.HasPrefix(z.text, "|empty.")) ||
-		slices.ContainsFunc(z.args, func(a term) bool { return hasDefault(a, but) })
+// hasDefault says z holds a default or an empty array that is a constant, not a value. In a finite world only a label's default is.
+func hasDefault(z term, finite bool) bool {
+	return z == con("default", "Label") || !finite && strings.HasPrefix(z.text, "|default.") || strings.HasPrefix(z.text, "|empty.") ||
+		slices.ContainsFunc(z.args, func(a term) bool { return hasDefault(a, finite) })
 }
 
 // eventVal is P's value of event ev: a label of it alone (no target, the default payload, count 0).
@@ -439,7 +437,7 @@ func (s *sorts) has(c term, t *ty, k term, pos Pos) term {
 // wrap is the constructor putting a value of sort v into any, and its tester and accessor.
 func (s *sorts) wrap(v string) (mk, is, un string) {
 	k, _ := s.anys.add(v, v)
-	s.usesAny = true
+	s.used.add(sortAny, sortAny)
 	n := strconv.Itoa(k)
 	return sym("any", n), "(_ is " + sym("any", n) + ")", sym("unany", n)
 }
@@ -492,7 +490,7 @@ func (s *sorts) zero(t *ty, pos Pos) term {
 	case kEnum: // P's default is the element with the lowest value
 		return con("e", t.enum.Name, t.enum.Elems[t.enum.Default()])
 	case kForeign:
-		s.foreign[t.name] = true
+		s.foreign.add(t.name, t.name)
 		return con("default", "F", t.name)
 	case kSet:
 		return app("(as const "+s.of(t, pos)+")", smtFalse)
@@ -502,10 +500,10 @@ func (s *sorts) zero(t *ty, pos Pos) term {
 	case kSeq:
 		return s.mkSeq(t, atom("0"), s.emptyArr(t.elem, pos), pos)
 	case kAny:
-		s.usesAny = true
+		s.used.add(sortAny, sortAny)
 		return anyNull
 	case kNull:
-		s.usesNull = true
+		s.used.add(sortNull, sortNull)
 		return nullVal
 	case kTuple, kNamed:
 		elems := make([]term, len(t.elems))
@@ -561,7 +559,8 @@ func nonNull(t *ty) *ty {
 }
 
 // prelude declares every sort and datatype, then the functions shared by all queries. Call it after encoding
-// everything, so every sort used has been seen. A finite world declares its machines itself, null a value among them.
+// everything, so every sort used has been seen. A finite world declares its machines itself. Null is a value there, of
+// foreign types too: a search asks what a model's values are.
 func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 	var out []string
 	if finite {
@@ -569,8 +568,15 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 	} else {
 		out = append(out, "(declare-sort "+sortM+" 0)", "(declare-const "+nullM.text+" "+sortM+")")
 	}
-	for _, f := range slices.Sorted(maps.Keys(s.foreign)) {
-		out = append(out, "(declare-sort "+sym("F", f)+" 0)")
+	for _, f := range slices.Sorted(slices.Values(s.foreign.list)) {
+		if !finite {
+			out = append(out, "(declare-sort "+sym("F", f)+" 0)")
+			continue
+		}
+		null, val, raw := sym("default", "F", f), sym("val", "F", f), sym("raw", "F", f)
+		out = append(out, "(declare-sort "+sym("value", f)+" 0)",
+			"(declare-datatypes (("+sym("F", f)+" 0)) ((("+null+") ("+val+" ("+raw+" "+sym("value", f)+")))))")
+		s.ctors[bare(null)], s.ctors[bare(val)] = ctor{none: true}, ctor{some: true, sels: []string{raw}, is: val}
 	}
 	// The actions' payload sorts are computed first, so every tuple and option they need is numbered.
 	var acts []string
@@ -676,11 +682,11 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 			add(sym("O", k), "("+sym("some", k)+" ("+sym("val", k)+" "+s.options.list[doneOpt]+"))", "("+sym("none", k)+")")
 		}
 	}
-	if s.usesNull {
+	if slices.Contains(s.used.list, sortNull) {
 		s.ctors[bare(nullVal.text)] = ctor{val: NullV{}}
 		add(sortNull, "("+nullVal.text+")")
 	}
-	if s.usesAny {
+	if slices.Contains(s.used.list, sortAny) {
 		cs := []string{"(" + anyNull.text + ")"}
 		s.ctors[bare(anyNull.text)] = ctor{none: true}
 		for k, v := range s.anys.list {
@@ -694,8 +700,8 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 	if len(kinds) > 0 {
 		out = append(out, "(declare-fun |kind| ("+sortM+") "+sortKind+")")
 	}
-	for _, p := range slices.Sorted(maps.Keys(s.params)) {
-		out = append(out, "(declare-const "+sym("param", p)+" "+s.params[p]+")")
+	for _, p := range slices.Sorted(maps.Keys(s.params.idx)) {
+		out = append(out, "(declare-const "+sym("param", p)+" "+s.params.list[s.params.idx[p]]+")")
 	}
 	for _, a := range s.awaited.list {
 		out = append(out, s.awaits(a))
@@ -704,8 +710,10 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 		out = append(out, "(declare-fun "+sym("keys", strconv.Itoa(k))+" ("+f[0]+") (Seq "+f[1]+"))")
 	}
 	out = append(out, "(declare-const "+sym("default", "Label")+" "+sortLabel+")")
-	for _, f := range slices.Sorted(maps.Keys(s.foreign)) {
-		out = append(out, "(declare-const "+sym("default", "F", f)+" "+sym("F", f)+")")
+	for _, f := range slices.Sorted(slices.Values(s.foreign.list)) {
+		if !finite {
+			out = append(out, "(declare-const "+sym("default", "F", f)+" "+sym("F", f)+")")
+		}
 	}
 	for _, n := range s.seqOfs.list {
 		k, _ := strconv.Atoi(n)
@@ -714,13 +722,23 @@ func (s *sorts) prelude(pures []string, axioms []term, finite bool) []string {
 	for k, e := range s.empties.list {
 		a, j, z := con("empty", strconv.Itoa(k)), boundVar("j"), s.zero(e, Pos{})
 		is := quantPat([]term{j}, []string{sortInt}, eq(sel(a, j), z), sel(a, j))
-		if finite && !hasDefault(z, nullM.text) {
+		if finite && !hasDefault(z, true) {
 			is = eq(a, app("(as const "+s.arrOf(e, Pos{})+")", z)) // a value: no quantifier for the solver to give up on
 		}
 		out = append(out, "(declare-const "+a.text+" "+s.arrOf(e, Pos{})+")", "(assert "+is.String()+")")
 	}
 	out = append(out, s.castDefs...) // after the defaults they use
 	return slices.Concat(out, pures, assertAll(axioms))
+}
+
+// searchTuning is what a search needs of the solver. With a foreign type, finite model finding too: without it, cvc5 may give a model
+// that breaks a quantifier at a value of the type that only a tuple or option holds, and can't read the values it prints, as replays ask.
+func (s *sorts) searchTuning(mbqi bool) []string {
+	opts := smt.SearchTuning(mbqi)
+	if len(s.foreign.list) > 0 {
+		opts = append(opts, smt.FiniteTuning()...)
+	}
+	return opts
 }
 
 // assertAll are the commands asserting ts.

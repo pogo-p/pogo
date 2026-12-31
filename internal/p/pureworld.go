@@ -564,7 +564,7 @@ func (prog *Program) enumeratePures(ctx context.Context, bin string, kinds []*Ma
 	conds = slices.Concat(q.between(mark{}, q.mark()), conds)
 	pures, typing := v.pureDefs()
 	sets := setsIn(slices.Concat(assertAll(typing), conds)) // not all: 30 machines have 2^31
-	if err := s.Do(slices.Concat(smt.Tuning(), smt.SearchTuning(true), []string{setLogic}, v.preludeOf(kinds, sets, pures, typing), conds)...); err != nil {
+	if err := s.Do(slices.Concat(smt.Tuning(), v.s.searchTuning(true), []string{setLogic}, v.preludeOf(kinds, sets, pures, typing), conds)...); err != nil {
 		return nil, err
 	}
 	perms := renamings(groups, len(kinds))

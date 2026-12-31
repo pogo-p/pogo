@@ -134,6 +134,13 @@ func (s *sorts) valueTerm(t *ty, v Value, pos Pos) (term, bool) {
 		if v == Null {
 			return nullM, true
 		}
+	case kForeign:
+		if v == Null {
+			return s.zero(t, pos), true
+		}
+		if text, ok := v.(StrV); ok { // a model's value, which only its own solver knows
+			return app(sym("val", "F", t.name), atom(string(text))), true
+		}
 	case kTuple, kNamed:
 		if tv, ok := v.(*TupleV); ok && len(tv.Elems) == len(t.elems) {
 			elems := make([]term, len(t.elems))

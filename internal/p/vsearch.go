@@ -482,7 +482,12 @@ func (w world) initial(ctx context.Context, bin string, timeout time.Duration) (
 	if w.u.started != nil {
 		asserts = []string{w.u.q.assert(w.u.started, Pos{})}
 	}
-	s, res, err := w.once(ctx, bin, timeout, true, asserts...)
+	return w.sat(ctx, bin, timeout, true, asserts...)
+}
+
+// sat is once without a model to read; Unknown where the solver fails.
+func (w world) sat(ctx context.Context, bin string, timeout time.Duration, mbqi bool, asserts ...string) (smt.Result, error) {
+	s, res, err := w.once(ctx, bin, timeout, mbqi, asserts...)
 	if s != nil {
 		_ = s.Close()
 	}
@@ -531,7 +536,7 @@ func (w world) load(s *smt.Solver, timeout time.Duration, mbqi bool, asserts ...
 	if w.hyps != nil {
 		to.hyps = *w.hyps
 	}
-	cmds := slices.Concat(smt.Tuning(), smt.SearchTuning(mbqi), []string{setLogic}, w.prelude, w.u.q.between(mark{}, to), asserts)
+	cmds := slices.Concat(smt.Tuning(), w.u.v.s.searchTuning(mbqi), []string{setLogic}, w.prelude, w.u.q.between(mark{}, to), asserts)
 	if err := s.Do(cmds...); err != nil {
 		return err
 	}
@@ -1284,7 +1289,7 @@ func (u *unrolling) run(ctx context.Context, bin string, prelude []string, timeo
 	if dump != "" {
 		defer func() { _ = os.WriteFile(dump, []byte(strings.Join(sent, "\n")+"\n"), 0o600) }()
 	}
-	if err := do(slices.Concat(smt.Tuning(), smt.SearchTuning(!u.plain), []string{setLogic}, prelude)...); err != nil {
+	if err := do(slices.Concat(smt.Tuning(), u.v.s.searchTuning(!u.plain), []string{setLogic}, prelude)...); err != nil {
 		return nil, -1, err
 	}
 	if timeout > 0 {

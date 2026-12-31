@@ -16,6 +16,8 @@ such as an install script, has none.
 
 - `pogo verify`: a variable of type `event` holds null or an event, never a message. An assert such as `ev == eA || ev == halt || ev == null`
   was refuted with a trace that no run has.
+- `pogo verify`: the explicit search explores programs with an init condition that only limits an abstract type's values, such as
+  `forall (x: T, y: T) :: x != null && y != null ==> x == y`, instead of stopping at `the solver gave up on an initial state`.
 
 ## Docs
 

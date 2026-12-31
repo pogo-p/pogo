@@ -33,6 +33,13 @@ func TestExploreAbstract(t *testing.T) {
 		"one value":         {"var a: T; var b: T;", "axiom forall (x: T, y: T) :: x != null && y != null ==> x == y;", 4, 16},
 		"one value, tuples": {"var t: (x: T, y: T);", "axiom forall (x: T, y: T) :: x != null && y != null ==> x == y;", 4, 16},
 		"one in the tuples": {"var t: (x: T, y: T);", "init-condition forall (m: M, o: M, x: T) :: x == m.t.x ==> x == o.t.y;", 2, 2},
+		"at most one":       {"var a: T; var b: T;", "init-condition forall (x: T, y: T) :: x != null && y != null ==> x == y;", 4, 16},
+		"at most two":       {"var a: T; var b: T;", "init-condition forall (x: T, y: T, z: T) :: x != null && y != null && z != null ==> x == y || y == z || x == z;", 5, 41},
+		"at least two":      {"var a: T; var b: T;", "init-condition exists (x: T, y: T) :: x != null && y != null && x != y;", 5, 52},
+		"by a function":     {"var a: T; var b: T;", "pure same(x: T, y: T): bool = x == y;\ninit-condition forall (x: T, y: T) :: x != null && y != null ==> same(x, y);", 4, 16},
+		"by tuples":         {"var a: T; var b: T;", "init-condition forall (x: T, y: T) :: x != default(T) && y != null ==> (x, 1) == (y, 1);", 4, 16},
+		"one, never null":   {"var a: T; var b: T;", "init-condition forall (x: T, y: T) :: x != null && y != null ==> x == y;\ninit-condition forall (m: M) :: m.a != null && m.b != null;", 1, 1},
+		"one, in a set":     {"var a: T; var s: set[T];", "init-condition forall (x: T, y: T) :: x != null && y != null ==> x == y;\ninit-condition forall (m: M, x: T) :: x in m.s ==> x == m.a;", 4, 16},
 		"a map keyed by it": {"var s: map[T, bool]; var a: T;", "init-condition forall (m: M, x: T) :: x in m.s ==> x == m.a && m.s[x];\ninit-condition forall (m: M) :: m.a in m.s;", 2, 5},
 	} {
 		t.Run(name, func(t *testing.T) {

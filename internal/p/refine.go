@@ -40,6 +40,18 @@ func quantified(q *query, t term) bool {
 	return strings.Contains(text, "(forall ") || strings.Contains(text, "(exists ")
 }
 
+// onAbstract says whether init condition e only limits the values of abstract types. A relaxed world keeps it, as it does
+// axioms: fixing a state doesn't fix those values, so the solver couldn't check it there.
+func (v *verifier) onAbstract(e Expr) bool {
+	only := !v.prog.readsState(e) && !callsBodyless(e)
+	inspectPure(e, func(e Expr) {
+		if q, ok := e.(*QuantExpr); ok {
+			only = only && !slices.ContainsFunc(q.Bound, func(b Param) bool { return v.s.ty(b.Type).kind != kForeign })
+		}
+	})
+	return only
+}
+
 // instance is init condition in.init at its bindings, in state g.
 func (u *unrolling) instance(g *globals, in inst) term {
 	guards, core := u.instantiate(g, u.v.prog.Proofs.Inits[in.init], func(i int) term {

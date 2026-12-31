@@ -424,9 +424,9 @@ func (v *verifier) initialWorld(u *unrolling) *globals {
 	q.assume(eq(g.recv, noLabels))
 	q.assume(eq(g.sent, sent))
 	g.count = intLit(int64(len(u.kinds)))
-	var quants []int // the init conditions with quantifiers the world's machines don't expand
+	var quants []int // the init conditions a relaxed world leaves out: their quantifiers are over more than its machines and abstract types
 	for i, e := range v.prog.Proofs.Inits {
-		if scratch := (&query{name: q.name}); quantified(scratch, v.holds(scratch, g, e)) {
+		if scratch := (&query{name: q.name}); !v.onAbstract(e) && quantified(scratch, v.holds(scratch, g, e)) {
 			quants = append(quants, i)
 		}
 	}

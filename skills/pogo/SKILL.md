@@ -15,7 +15,8 @@ pogo has the instructions for each task. Print those you need, and follow them:
 | The user wants to know | Run |
 |---|---|
 | Can requests, workers or messages get in each other's way? Is this design right? | `pogo skill modeling`, for Go code `pogo skill go` too, then `pogo skill check`. **Start here if you aren't sure** |
-| Does the rule hold for any number of them? | `pogo skill verify`, once `pogo check -x` finds nothing. It is experimental |
+| Why does `pogo check` report a bug in this model, and what fixes it? | `pogo skill check`, no other |
+| A proof for any number of them | `pogo skill verify`, once `pogo check -x` finds nothing. It is experimental and slow: only if they ask for it |
 | Are there mistakes in these .p files, or in how this Go code uses `context.Context`? | `pogo skill lint` |
 | Does this Go program stop on SIGTERM or Ctrl-C? | `pogo skill gen`, a work in progress that writes its own model. Only for this question |
 

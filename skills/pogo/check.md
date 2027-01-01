@@ -13,8 +13,8 @@ It exits 1 on a bug. No P file yet? `pogo skill modeling`.
 
 | pogo prints | It means | Do |
 |---|---|---|
-| `BUG` | this order of events breaks a rule | read the trace, below |
-| `proven: every schedule explored to its end` | no order of this test has a bug | break the model on purpose once: a bug must show up |
+| `BUG` | this order of events breaks a rule | go from the bug to its fix, below |
+| `proven: every schedule explored to its end` | no order of this test has a bug | if you have never seen the rule fail, break the model on purpose once: a bug must show up |
 | `oneOrder___shops_2__lost_true` | the test `oneOrder` with the parameters `shops = 2` and `lost = true` | |
 | `proven within limits` | the same, but the model says itself that it leaves cases out | tell the user which |
 | `1000 schedules, no bug` | none in the orders it tried | run it with `-x` |
@@ -25,22 +25,37 @@ It exits 1 on a bug. No P file yet? `pogo skill modeling`.
 | `can loop forever through hot states` | the machines go round and never get there | the trace shows the round |
 | `deadlock: M(1) is blocked in receive` | it waits for an event that nobody will send | find who should have sent it |
 
-## Read a trace
+## From a bug to its fix
 
-The line `trace: pogo-out/trace-<test>.txt` names the file, in the directory you run pogo in. A later bug of a test with the same name
-overwrites it. pogo-out/ belongs in `.gitignore`.
+After the first `BUG` come the steps that lead to it, and where they leave each machine. That is all you need: the trace file has the same.
+It is for the other bugs, which are often the same one.
 
-1. Check each step against the code. If the code can't do that, the model is wrong: correct it and run again. Don't report that bug.
-2. If it can, retell the steps in the code's terms, with its functions and lines. `Client(3)` is only a number: say "the first client".
-3. The trace doesn't show what `$` chose. If the next steps don't tell, add a `print "the answer is lost";` to the model: the trace has it.
-4. If you can, show it in the real code too, with a test that holds back one step: a fake service that answers late or not at all, a
-   callback that waits for a channel, in Go `testing/synctest`. Is there nothing to hold back, as between two locks? Run it many times, or
-   put a pause there in a copy.
-5. Propose the fix, put it in the model, and run `pogo check -x` again before you call it a fix. Keep the code as it is in the model too, as
-   a test of its own.
+```text
+       Shop(1) chooses false at shop.p:20                  what `$` or `choose` gave, in this line of the model
+       Shop(1) sends eCharge 500 to Bank(2) at shop.p:21
+       Bank(2) dequeues eCharge 500 in Open                `on eCharge` of state Open runs
+     at the end:
+       Bank(2) in Open, charges = 2                        the variables of each machine and spec
+       Shop(1) in Paying, tries = 1; not taken yet: eBusy  and the events that still wait for it
+```
 
-`pogo check --seed <n> -t <test>` runs a random schedule again. The number of states differs a little from run to run: states that are the
-same but for two machines swapped count as one, and pogo doesn't notice each of them.
+1. **Start at the end.** The message is the rule that broke. Which variable is wrong there, or who waits for what? Go back up to the step
+   that made it so. Mostly another machine's step came between two that the code takes for one.
+2. **Find that step in the code.** Can the code do that, in this order? If not, the model is wrong: correct it, run again, and don't report
+   it.
+3. **Say the cause in one sentence** before you change anything: "after A and before B, C can come, as ...". Then look for the other places
+   where the same can happen, such as each function that relies on the same check.
+4. **Fix the cause, the same way in the code and in the model**, not the rule or the test's numbers. What must not be parted becomes one
+   step: one locked section, one transaction, one event.
+5. **Run `pogo check -x` on all tests.** A bug again? Often the same rule breaks in a second way: back to 1. Does each say `proven`? Then
+   you are done with the model. You have seen the rule fail, so don't break it on purpose, don't add larger tests, which take minutes and
+   seldom find more, and don't go on to `pogo verify`.
+6. **Add a test to the real code** that fails without the fix. Hold one step back: a fake service that answers late or not at all, a
+   callback that waits for a channel, in Go `testing/synctest`. Is there nothing to hold back, as between two locks? Run it many times.
+
+Tell the user what happens in their code's terms, with its functions and lines: "the first client", not `Client(3)`.
+
+`pogo check --seed <n> -t <test>` runs a random schedule again. pogo-out/, where the traces are, belongs in `.gitignore`.
 
 ## It doesn't finish
 
@@ -54,9 +69,10 @@ Every machine multiplies the states. In this order:
 5. Else run many random orders: `--set check.schedules=1000000`, and once with `--set check.pct=3`, which holds machines back for long. Then
    say "no bug in a million orders", not "proven".
 
-## Then
+## After `proven`
 
-`proven` covers this test, with its number of machines. For any number, `pogo skill verify`.
+It covers this test, with its number of machines: tell the user so. That is enough for most fixes. Only if they ask for a proof for any
+number of machines, `pogo skill verify`: it is experimental, and takes much longer.
 
 More: [what each message means](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/messages.md),
 [tuning](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/tuning.md).

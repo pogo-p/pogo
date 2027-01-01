@@ -24,6 +24,7 @@ such as an install script, has none.
 - `pogo check`: prints the steps that led to the first bug, and where they leave each machine: its state, its variables and the events it
   hasn't taken yet. The trace file has them too.
 - `pogo check`: a trace says what each `$` and `choose` gave, what `choose` took it from, and the line of each choice, send, announce and `new`.
+- `pogo skill`: `pogo skill check` goes from a bug to its cause, its fix and the test that keeps it fixed.
 
 ## Bug fixes
 

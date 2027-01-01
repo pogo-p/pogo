@@ -33,7 +33,7 @@ after `this`. `pogo lint` shows its warnings the same way.
 
 ## pogo check: a bug
 
-The trace file has the steps that led to it.
+The steps that led to it follow the first bug, and are in the trace file for each.
 
 | It says | It means | Often fixed by |
 |---|---|---|

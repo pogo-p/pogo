@@ -154,7 +154,7 @@ func (r *run) leaves() spares {
 func (m *machine) advance() {
 	defer func() {
 		if rec := recover(); rec != nil {
-			m.r.bug = failure(m, rec)
+			m.r.bug, m.r.failed = failure(m, rec), m
 			m.park = dead
 		}
 	}()
@@ -401,7 +401,7 @@ func (m *machine) runs(fr *frame) {
 		case opSent:
 			to := m.r.machines[m.out.to-1]
 			if m.r.tracing {
-				m.r.log("%s sends %s to %s", m, evString(m.out.ev), to)
+				m.r.log("%s sends %s to %s%s", m, evString(m.out.ev), to, atLine(in.pos))
 			}
 			m.r.told.to = to.id
 			m.r.notify(m.out.ev)
@@ -429,7 +429,7 @@ func (m *machine) runs(fr *frame) {
 			}
 		case opAnnounced:
 			if m.r.tracing {
-				m.r.log("%s announces %s", m, evString(m.out.ev))
+				m.r.log("%s announces %s%s", m, evString(m.out.ev), atLine(in.pos))
 			}
 			m.r.notify(m.out.ev)
 			m.out = outgoing{}
@@ -442,7 +442,7 @@ func (m *machine) runs(fr *frame) {
 			n := m.r.create(m.bound(in.create), m.out.ev.payload)
 			m.out = outgoing{}
 			if m.r.tracing {
-				m.r.log("%s creates %s", m, n)
+				m.r.log("%s creates %s%s", m, n, atLine(in.create.Pos))
 			}
 			if in.to >= 0 {
 				fr.locals[in.to] = n.self

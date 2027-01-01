@@ -69,12 +69,24 @@ $ pogo check shop.p
 ok   oneOrder: 1000 schedules, no bug (1ms)
 ```
 
-A **schedule** is one such run. This program is small enough to try them all, with `-x`:
+A **schedule** is one such run. This program is small enough to try them all, with `-x`. It finds the bug, and
+tells the story:
 
 ```text
 $ pogo check -x shop.p
 BUG  oneOrder: shop.p:8:7: assertion failed: customer charged twice
      exhaustive search after 1 schedules, 6 states (0s); trace: pogo-out/trace-oneOrder.txt
+       Shop(1) enters Paying
+       Shop(1) creates Bank(2) at shop.p:17
+       Bank(2) enters Open
+       Shop(1) sends eCharge to Bank(2) at shop.p:18
+       Shop(1) chooses 0 at shop.p:20
+       Bank(2) dequeues eCharge in Open
+       Shop(1) sends eCharge to Bank(2) at shop.p:20
+       Bank(2) dequeues eCharge in Open
+     at the end:
+       Shop(1) in Paying
+       Bank(2) in Open, charges = 2
 ```
 
 <picture>
@@ -83,18 +95,8 @@ BUG  oneOrder: shop.p:8:7: assertion failed: customer charged twice
   <img src="assets/how-search-dark.svg" width="900" alt="A program's runs form a tree of choices. pogo check follows random branches, and can miss the one with the bug. pogo check -x follows every branch in turn, and finds it." />
 </picture>
 
-The trace file tells the story:
-
-```text
-Shop(1) enters Paying
-Shop(1) creates Bank(2)
-Bank(2) enters Open
-Shop(1) sends eCharge to Bank(2)
-Bank(2) dequeues eCharge in Open
-Shop(1) sends eCharge to Bank(2)
-Bank(2) dequeues eCharge in Open
-error: shop.p:8:7: assertion failed: customer charged twice
-```
+`Shop(1) chooses 0 at shop.p:20` is the lost receipt: what `choose(5000)` gave, on line 20. `at the end` has each machine's state and
+variables. The trace file has the same.
 
 ## 3. Fix it
 

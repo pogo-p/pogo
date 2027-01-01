@@ -368,7 +368,7 @@ func (c *compiler) stmt1(s Stmt) {
 		c.closedStops(s.Pos, "it announces")
 		ev, payload := c.event(s.Event, s.Payload, s.Pos)
 		c.emit(instr{op: opAnnounce, ev: c.expr(ev), x: c.payload(payload), pos: s.Pos, stmt: &AnnounceStmt{Event: ev, Payload: payload}})
-		c.emit(instr{op: opAnnounced})
+		c.emit(instr{op: opAnnounced, pos: s.Pos})
 	case *RaiseStmt:
 		c.closedStops(s.Pos, "it raises an event")
 		ev, payload := c.event(s.Event, s.Payload, s.Pos)

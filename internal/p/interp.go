@@ -716,6 +716,11 @@ func (m *machine) choose(args []Value, pos Pos) Value {
 		if len(args) > 1 && m.r.dfs != nil {
 			m.r.dfs.fairChoice(pos, args[1], from, from[i])
 		}
+		if from == nil {
+			m.chose(IntV(i), nil, pos)
+		} else {
+			m.chose(from[i], args[0], pos)
+		}
 	}
 	if from == nil {
 		return IntV(i)

@@ -133,6 +133,7 @@ type Bug struct {
 	Seed     uint64   // the failing schedule's seed (random search)
 	Msg      string   // assertion, liveness, unhandled event or deadlock
 	Trace    []string // the schedule's steps, re-run with tracing on
+	State    []string // where that left each machine
 	Internal bool     // pogo failed, not the program
 }
 

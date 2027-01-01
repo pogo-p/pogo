@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -28,6 +30,7 @@ type run struct {
 	scenarios  []*machine
 	observers  map[string][]*machine // event -> monitors observing it, in assert order
 	bug        *bugError
+	failed     *machine // whose step found it, if one did
 	trace      []string
 	ops        int              // work done in the current step
 	coin       coin             // how $ resolves in this schedule
@@ -104,15 +107,34 @@ func (m *machine) nondet(fair bool, pos Pos) BoolV {
 		return m.r.replay.bool(pos)
 	}
 	m.chooses()
-	if !fair {
-		return m.r.flip()
+	var b BoolV
+	if fair {
+		i := m.r.choice(2)
+		if d := m.r.dfs; d != nil {
+			d.fair(fairPick{pos: pos, took: uint64(i), fair: bothWays}) //nolint:gosec // 0 or 1
+		}
+		b = i == 1
+	} else {
+		b = m.r.flip()
 	}
-	i := m.r.choice(2)
-	if d := m.r.dfs; d != nil {
-		d.fair(fairPick{pos: pos, took: uint64(i), fair: bothWays}) //nolint:gosec // 0 or 1
-	}
-	return i == 1
+	m.chose(b, nil, pos)
+	return b
 }
+
+// chose logs what the choice at pos came to, and the collection that it was made from, if any.
+func (m *machine) chose(v, from Value, pos Pos) {
+	if !m.r.tracing {
+		return
+	}
+	of := ""
+	if from != nil {
+		of = " of " + from.String()
+	}
+	m.r.log("%s chooses %s%s%s", m, quoted(v), of, atLine(pos))
+}
+
+// atLine is pos as a step of a trace ends with it.
+func atLine(pos Pos) string { return fmt.Sprintf(" at %s:%d", filepath.Base(pos.File), pos.Line) }
 
 // log appends a trace line; callers check r.tracing first so untraced runs build no strings.
 func (r *run) log(format string, args ...any) {
@@ -486,7 +508,37 @@ func (r *run) traced(t *TestDecl, maxSteps int, bug *bugError, lost string) *Bug
 	if r.bug != nil && (bug == nil || r.bug.msg == bug.msg) {
 		msg, internal = r.bug.msg, r.bug.internal
 	}
-	return &Bug{Msg: msg, Trace: append(r.trace, "error: "+msg), Internal: internal}
+	return &Bug{Msg: msg, Trace: append(r.trace, "error: "+msg), State: r.state(), Internal: internal}
+}
+
+// state is where each machine and spec is, with its variables and the events it hasn't taken.
+func (r *run) state() []string {
+	var out []string
+	for _, m := range slices.Concat(r.machines, r.monitors) {
+		if m.state == nil {
+			out = append(out, m.String()+" hasn't started")
+			continue
+		}
+		if m.park == dead && m != r.failed { // it halted
+			continue
+		}
+		line := m.String() + " in " + m.state.Name
+		if m.park == receiving {
+			line += waitingMark
+		}
+		for i, f := range m.decl.fields {
+			line += fmt.Sprintf(", %s = %s", f, quoted(m.vars[i]))
+		}
+		if len(m.inbox) > 0 {
+			evs := make([]string, len(m.inbox))
+			for i, ev := range m.inbox {
+				evs[i] = evString(ev)
+			}
+			line += "; not taken yet: " + strings.Join(evs, ", ")
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 // tally counts the schedules that satisfied each scenario; each worker keeps one and merges it at the end.

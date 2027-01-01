@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -86,4 +87,77 @@ init-condition forall (m: M) :: m.x == 0;
 Lemma L { invariant nonneg: forall (m: M) :: m.x >= 0; }
 Proof P { prove L; prove default using L; }
 `, []variant{{"premise", "", "", vset("machines=2", "depth=4", "explore=0"), 1, "assertion breaks after 3 steps (2 machines)"}})
+}
+
+// TestCheckBugSteps: check prints the steps of the first bug with its choices, and where they leave each machine, the one that failed too.
+func TestCheckBugSteps(t *testing.T) {
+	const src = `
+event eGo: int; event eSeen: int;
+spec Small observes eSeen { var seen: int; start state Watching { on eSeen do (n: int) { seen = n; assert n < 3, "too much"; } } }
+machine Ends { start state S { entry { raise halt; } } }
+machine M {
+  var n: int;
+  start state S {
+    entry { new Ends(); send this, eGo, choose(1) + 1; if ($) { send this, eGo, 3; } send this, eGo, 9; }
+    on eGo do (k: int) { var two: seq[int]; n = k; if (k == 1) { two += (0, 2); two[0] = choose(two); } announce eSeen, k; }
+  }
+}
+test one [main=M]: assert Small in { M, Ends };
+test two [main=M]: assert Small in { M, Ends };
+`
+	t.Chdir(t.TempDir())
+	write(t, "prog.p", src)
+	check := func(args ...string) string {
+		var out, errs strings.Builder
+		if code := run(t.Context(), append([]string{"check", "-x"}, append(args, "prog.p")...), &out, &errs); code != exitFound {
+			t.Fatalf("exit %d: %s%s", code, out.String(), errs.String())
+		}
+		return out.String()
+	}
+	got := check()
+	for want, n := range map[string]int{
+		"BUG ": 2, "     at the end:\n": 1, "error:": 0, "Ends(2) in": 0,
+		"M(1) chooses 0 at prog.p:8\n": 1, "M(1) creates Ends(2) at prog.p:8\n": 1, "M(1) chooses 2 of [2] at prog.p:9\n": 1, "M(1) sends eGo 1 to M(1) at prog.p:8\n": 1,
+		"M(1) announces eSeen 1 at prog.p:9\n": 1, "       Small in Watching, seen = ": 1, "       M(1) in S, n = ": 1,
+	} {
+		if strings.Count(got, want) != n {
+			t.Errorf("%q isn't there %d times:\n%s", want, n, got)
+		}
+	}
+	if !strings.Contains(got, "M(1) chooses true") && !strings.Contains(got, "M(1) chooses false") {
+		t.Errorf("no answer to $:\n%s", got)
+	}
+	if strings.Contains(got, "M(1) chooses true") && !strings.Contains(got, "n = 3; not taken yet: eGo 9\n") {
+		t.Errorf("M's inbox isn't there:\n%s", got)
+	}
+	if got := check("-f", "json"); strings.Contains(got, "at the end") {
+		t.Errorf("steps in JSON:\n%s", got)
+	}
+}
+
+// TestCheckBugManySteps: of a long schedule, check prints the last steps.
+func TestCheckBugManySteps(t *testing.T) {
+	var b strings.Builder
+	bug := &p.Bug{}
+	for i := range maxTold + 5 {
+		bug.Trace = append(bug.Trace, fmt.Sprintf("step %d.", i))
+	}
+	writeSteps(&b, bug)
+	got := b.String()
+	if !strings.HasPrefix(got, "       (4 steps before, see the trace)\n       step 4.\n") || !strings.HasSuffix(got, fmt.Sprintf("step %d.\n", maxTold+3)) {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// TestCheckBugState: the end of a schedule names the machines that wait in a receive, and those that haven't started.
+func TestCheckBugState(t *testing.T) {
+	runVariants(t, `
+event eGo; event eBack;
+machine Other { start state S { on eGo do { } } }
+machine M { var n: int; start state S { entry { var o: Other; o = new Other(); n = 4; GO } } }
+test one [main=M]: { M, Other };
+`, []variant{
+		{"in a receive", "GO", "receive { case eBack: { } }", []string{"check", "-x"}, 1, "       M(1) in S, waiting, n = 4\n       Other(2) in S\n"},
+		{"not started", "GO", "assert false;", []string{"check", "-x"}, 1, "       M(1) in S, n = 4\n       Other(2) hasn't started\n"},
+	})
 }

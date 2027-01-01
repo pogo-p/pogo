@@ -21,6 +21,9 @@ such as an install script, has none.
   number of machines: the numbers go down until it does. P's compiler doesn't know `measure`, so it goes in a file that only pogo reads.
 - `pogo skill`: `pogo skill go` says how Go's mutexes, `sync.Cond`, channels, ctx and calls look in P. `pogo skill modeling` has test
   parameters and more of the syntax, `pogo skill verify` a program that both `check` and `verify` run.
+- `pogo check`: prints the steps that led to the first bug, and where they leave each machine: its state, its variables and the events it
+  hasn't taken yet. The trace file has them too.
+- `pogo check`: a trace says what each `$` and `choose` gave, what `choose` took it from, and the line of each choice, send, announce and `new`.
 
 ## Bug fixes
 

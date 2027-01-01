@@ -23,9 +23,21 @@ The shop in the [quick start](quick-start.md) loses one receipt in 5,000. 1,000 
 $ pogo check --set check.schedules=10000 shop.p
 BUG  oneOrder: shop.p:8:7: assertion failed: customer charged twice
      seed 2942 after 3024 schedules (1ms); trace: pogo-out/trace-oneOrder.txt
+       Shop(1) enters Paying
+       Shop(1) creates Bank(2) at shop.p:17
+       Bank(2) enters Open
+       Shop(1) sends eCharge to Bank(2) at shop.p:18
+       Shop(1) chooses 0 at shop.p:20
+       Bank(2) dequeues eCharge in Open
+       Shop(1) sends eCharge to Bank(2) at shop.p:20
+       Bank(2) dequeues eCharge in Open
+     at the end:
+       Shop(1) in Paying
+       Bank(2) in Open, charges = 2
 ```
 
-The trace file lists every step that led there. To run the same schedule again, pass its seed and test, with the same
+Under the first bug are the last 60 steps that led there, with what each `$` and `choose` gave and the line of the program, then where that leaves each
+machine: its state, its variables, and the events it hasn't taken yet. The trace file has every step, also for the other bugs. To run the same schedule again, pass its seed and test, with the same
 settings:
 
 ```sh

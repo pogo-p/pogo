@@ -234,6 +234,7 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	settings := cfg.CheckHash(most)
 	traces := map[string]bool{} // trace names written, lower case
 	found := model.NewOutcome(cfg.Check.Exhaustive)
+	shown := false // whether a bug's steps are
 	for pt, err := range model.Checks(parts) {
 		if err != nil { // a test's assume
 			fail(stderr, err)
@@ -275,6 +276,10 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		report(stdout, cfg.Output.Format, settings, r, time.Since(start), trace, pt.Prog, full)
 		if cfg.Output.Format != formatJSON {
 			story.WriteEnd(stdout)
+			if r.Bug != nil && story.What == "" && !shown { // the next ones are often the same bug
+				shown = true
+				writeSteps(stdout, r.Bug)
+			}
 		}
 		if ctx.Err() != nil {
 			fmt.Fprintln(stderr, "pogo: interrupted")
@@ -586,9 +591,34 @@ func coverage(r p.Result) string {
 	return "proven: every schedule explored to its end" + taking
 }
 
+// maxTold is how many of a bug's steps check prints.
+const maxTold = 60
+
+// writeSteps prints how b came about: its last steps and where they left the machines.
+func writeSteps(w io.Writer, b *p.Bug) {
+	steps := b.Trace[:max(0, len(b.Trace)-1)] // the last says the error again
+	if cut := len(steps) - maxTold; cut > 0 {
+		fmt.Fprintf(w, "       (%d steps before, see the trace)\n", cut)
+		steps = steps[cut:]
+	}
+	for _, s := range steps {
+		fmt.Fprintf(w, "       %s\n", term.Printable(s))
+	}
+	if len(b.State) > 0 {
+		fmt.Fprintln(w, "     at the end:")
+	}
+	for _, s := range b.State {
+		fmt.Fprintf(w, "       %s\n", term.Printable(s))
+	}
+}
+
 // writeTrace saves the failing schedule's steps, after its story if there is one, under output.dir, in the config's directory.
 func writeTrace(cfg *config.Config, r p.Result, story string, traces map[string]bool) (string, error) {
-	return saveTrace(cfg, r.Test, fmt.Sprintf("test %s, %s\n%s\n\n%s%s\n", r.Test, schedule(r), r.Bug.Msg, story, strings.Join(r.Bug.Trace, "\n")), traces)
+	body := fmt.Sprintf("test %s, %s\n%s\n\n%s%s\n", r.Test, schedule(r), r.Bug.Msg, story, strings.Join(r.Bug.Trace, "\n"))
+	if len(r.Bug.State) > 0 {
+		body += "\nat the end:\n" + strings.Join(r.Bug.State, "\n") + "\n"
+	}
+	return saveTrace(cfg, r.Test, body, traces)
 }
 
 // saveTrace writes the trace file of a test, and returns where.

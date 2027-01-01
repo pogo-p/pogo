@@ -69,7 +69,7 @@ BUG  twoUsers: seat.p:45:7: assertion failed: two users booked the same seat
      exhaustive search after 12 schedules, 28 states (0s); trace: pogo-out/trace-twoUsers.txt
 ```
 
-The trace file has the steps. Your assistant tells you what they mean for your code:
+Under that are the steps that led to it. Your assistant tells you what they mean for your code:
 
 > Both requests read the seat's owner before either saves one. Both see a free seat, and both save. The second replaces the
 > first, and both users are told that the seat is theirs.

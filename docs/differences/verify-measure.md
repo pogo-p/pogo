@@ -16,6 +16,38 @@ number of machines: none ends in a `hot` state, and none goes on for ever throug
   `left` may start anew.
 - **`by (e: event) :: ...`** says which messages on their way bring the numbers down. Without it, all of them do.
 
+## What it gives you
+
+Invariants say that nothing wrong happens, and can't say that the work gets done. Let the worker do nothing now and then, with
+`if ($) { left = left - 1; }`, and it may go round for ever, though every invariant still holds:
+
+| | Says of that worker |
+|---|---|
+| The invariants alone | Proved, with a warning that nothing shows that `Finishes` leaves its hot states |
+| `pogo check -x` | The run that goes round, for the machines of its `test` |
+| The measure | Not proved: `taking a message that fits lowers a number`, at the handler that may not |
+
+- **It holds for every size.** The proof is the same whether `left` begins at 3 or at a million, and for any number of machines. `pogo check`
+  takes each step of a run, for the machines of its `test`, up to `check.max-steps`.
+- **It settles the question.** Verify then has no run to look for that stays hot, and nothing to warn of.
+- **It points at the cause.** When it isn't proved, you get the step that brings the end no nearer.
+
+## Why pogo may add it to P
+
+- **No P program changes.** In P no declaration begins with a name, so P's compiler accepts no file with a `measure`, and adding it changes the
+  meaning of none that it accepts. `measure` isn't a keyword either: a variable called `measure` still works.
+- **The program stays the same without it.** A measure is only proved, never run. Take it out, and the machines, specs and tests do what they
+  did.
+- **The question is P's own.** `hot` and `cold` are part of P, whose checker looks for runs that stay hot. P's verifier leaves them out, and
+  a measure proves of every run what the checker asks.
+- **It lets nothing wrong through.** A measure is one thing more to prove, and a wrong one fails. Why the rule is enough is
+  [proved in P](../../testdata/pogo/reductions/measure.p), and pogo's tests compare it with every run of random programs.
+
+**To stay compatible with P:** give P the files without a measure. P's compiler rejects a file that has one, as P's checker does with
+each file that has a `pure` or an `invariant`, so a proof goes in a file of its own anyway.
+
+## How it's proved
+
 **What is proved**, of every step, as long as the spec was hot and not cold since:
 
 | | Why |
@@ -28,7 +60,6 @@ number of machines: none ends in a `hot` state, and none goes on for ever throug
 
 This rules out a run that stays hot. Its numbers would stop changing at some point, and the message there is after that would never be taken.
 But each machine that has something to take gets its turn, and takes what was sent first, so it is taken.
-[A proof in P](../../testdata/pogo/reductions/measure.p) of that last step is part of pogo's tests.
 
 **When it isn't proved**, the result names the step and the row that is missing:
 
@@ -46,11 +77,8 @@ More to know:
 
 - It rests on fairness: a machine that can always take a step takes one, as in `pogo check`. A choice with `$` is never fair, so a
   measure has to hold whichever way it goes.
-- A measure is a goal like an invariant: `prove finishes using busy;` in a `Proof`. `prove *` proves it too, `using *` leaves it out, as
-  nothing else may rest on it.
+- A measure is a goal like an invariant: `prove finishes using busy;` in a `Proof`. `prove *` proves it too. `using *` leaves it out; a rule
+  that rests on it names it, and may take as true that while the spec is hot, a message that fits can be taken.
 - The search for counterexamples looks for a run to a state where no message that fits can be taken, or a number is below 0. It doesn't look
   for one that breaks another row.
 - `pogo check` skips measures: it looks for runs that stay hot by itself.
-- `measure` isn't a keyword: a variable called `measure` still works.
-
-**To stay compatible with P:** P's compiler rejects a file with a `measure`. Keep measures in a file of their own that only pogo reads.

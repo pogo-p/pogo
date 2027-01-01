@@ -2296,19 +2296,23 @@ func TestVerifyMeasure(t *testing.T) {
 	const open = "no measure proves that spec Finishes leaves its hot states"
 	for _, c := range []struct {
 		old, with string
+		bug       string // what check says
 		code      int
 		want      []string
 	}{
-		{"", "", 0, []string{"ok   measure finishes (", "\nverified: "}},
-		{"left = left - 1;", "left = left - 1; measure = left;", 0, []string{"\nverified: "}},
-		{"{ send this, eStep; }\n", "if (left > 1) { send this, eStep; }\n", 1, []string{
+		{"", "", "", 0, []string{"ok   measure finishes (", "\nverified: "}},
+		{"left = 3;", "left = 1000000;", "", 0, []string{"ok   measure finishes (", "\nverified: "}},
+		{"left = left - 1;", "left = left - 1; measure = left;", "", 0, []string{"\nverified: "}},
+		{"left = left - 1;", "if ($) { left = left - 1; }", "Finishes can loop forever through hot states", 1, []string{
+			"ok   all invariants (", "Worker.On on eStep: measure finishes: taking a message that fits lowers a number (unknown: ", open}},
+		{"{ send this, eStep; }\n", "if (left > 1) { send this, eStep; }\n", "ended in hot state Waiting", 1, []string{
 			"     measure finishes (refuted: a trace below breaks it, so its proof stopped)\nCOUNTEREXAMPLE ",
 			": measure finishes breaks after 3 steps (1 machine)\n     hint: Finishes is hot and no message that fits can be taken, or a number is below 0\n" +
 				"     explored: the interpreter takes these steps, and the measure fails in the last state\n",
 			": spec Finishes ends in hot state Waiting after 3 steps"}},
-		{"(worker().left)", "(0)", 1, []string{"Worker.On on eStep: measure finishes: taking a message that fits lowers a number (unknown: ",
+		{"(worker().left)", "(0)", "", 1, []string{"Worker.On on eStep: measure finishes: taking a message that fits lowers a number (unknown: ",
 			"          hint: add a number that goes down there, such as whether one is on its way: exists (e: eStep) :: inflight e\n", open}},
-		{"start cold state", "start state", 1, []string{": measure finishes breaks after 0 steps (1 machine)\n     hint: Finishes is hot and no message that fits can be taken, " +
+		{"start cold state", "start state", "", 1, []string{": measure finishes breaks after 0 steps (1 machine)\n     hint: Finishes is hot and no message that fits can be taken, " +
 			"or a number is below 0; Finishes counts as hot in Idle too, until it is in a cold state: declare cold where nothing is owed\n", open}},
 	} {
 		f := filepath.Join(t.TempDir(), "measure.p")
@@ -2326,10 +2330,10 @@ func TestVerifyMeasure(t *testing.T) {
 		if c.code == 0 && strings.Contains(out, "warning") {
 			t.Errorf("%s: %s", c.with, out)
 		}
-		if code := strings.Contains(c.with, "left > 1"); !code {
+		if c.bug == "" {
 			pogo(t, 0, "check", "-x", f)
-		} else if out := pogo(t, 1, "check", "-x", f); !strings.Contains(out, "ended in hot state Waiting") {
-			t.Errorf("check: %s", out)
+		} else if out := pogo(t, 1, "check", "-x", f); !strings.Contains(out, c.bug) {
+			t.Errorf("%s: check: %s", c.with, out)
 		}
 	}
 }

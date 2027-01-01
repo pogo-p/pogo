@@ -1427,6 +1427,25 @@ Theorem T {
 }
 Proof { prove T; }
 `, "raise f, 3;", "raise f, 4;"},
+	// no machine is sent an event that is only announced: no rule has to say so
+	{"announced only", `
+event eDone: int; event eGo;
+spec Count observes eDone { var n: int; start state S { on eDone do { n = n + 1; } } }
+machine M {
+    start state A { entry { announce eDone, 1; send this, eGo; } on eGo goto B; }
+    state B { ignore eGo; }
+}
+invariant atA: forall (e: eGo, m: M) :: inflight e && e targets m ==> m is A || m is B;
+`, "announce eDone, 1;", "send this, eDone, 1;"},
+	{"announced, and sent through a variable", `
+event eDone; event eGo;
+spec Count observes eDone { start state S { ignore eDone; } }
+machine M {
+    start state A { entry { Tell(eGo); announce eDone; } ignore eGo; }
+    fun Tell(ev: event) { send this, ev; }
+}
+invariant announced: forall (e: eDone) :: !inflight e;
+`, "Tell(eGo);", "Tell(eDone);"},
 	{"announce", `
 event e;
 event seen: int;

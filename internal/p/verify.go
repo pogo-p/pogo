@@ -1225,7 +1225,7 @@ func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 				case t != nil && (t.Kind == Do || t.Kind == Goto):
 					h := &handler{m: m, s: s, ev: ev}
 					add(m.Name+"."+s.Name+" on "+ev, h, func(w *verifier) *query { return w.step(c, *h, all, false) })
-				case t == nil && c.dflt && ev != haltEvent && ev != nullEvent:
+				case t == nil && c.dflt && ev != haltEvent && ev != nullEvent && !v.prog.specOnly[ev]:
 					add(m.Name+"."+s.Name, nil, func(*verifier) *query { return v.unhandled(c, m, s, ev) })
 				default:
 				}

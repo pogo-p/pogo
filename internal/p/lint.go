@@ -33,11 +33,14 @@ func (prog *Program) lint() {
 	funs = withReceives(funs)
 	recv := map[string]bool{} // events a receive case takes
 	var sends []*SendStmt
+	var announced []Expr
 	for _, f := range funs {
 		eachStmt(f.Body, func(s Stmt) {
 			switch s := s.(type) {
 			case *SendStmt:
 				sends = append(sends, s)
+			case *AnnounceStmt:
+				announced = append(announced, s.Event)
 			case *ReceiveStmt:
 				for _, c := range s.Cases {
 					for _, e := range c.Events {
@@ -47,31 +50,26 @@ func (prog *Program) lint() {
 			}
 		})
 	}
-	named := map[string]bool{haltEvent: true} // events code or a proof names: perhaps sent, through a variable too
+	uses := map[string]int{haltEvent: 1} // how often code or a proof names each event: perhaps to send it, through a variable too
 	for e := range prog.tys {
-		if id, ok := e.(*IdentExpr); ok && id.Kind == Constant {
-			if ev, ok := id.Const.(EventV); ok {
-				named[string(ev)] = true
-			}
+		if ev := constEvent(e); ev != "" {
+			uses[ev]++
 		}
 	}
+	prog.specOnly = onlyAnnounced(announced, sends, uses)
 	warn := func(at Pos, hint, msg string, args ...any) {
 		prog.Warnings = append(prog.Warnings, Warning{Pos: at, Msg: fmt.Sprintf(msg, args...), Hint: hint})
 	}
 
 	for _, s := range sends {
-		id, ok := s.Event.(*IdentExpr)
-		ev, isEv := EventV(""), false
-		if ok && id.Kind == Constant {
-			ev, isEv = id.Const.(EventV)
-		}
+		ev := constEvent(s.Event)
 		t := prog.tys[s.Target]
 		m := (*MachineDecl)(nil)
 		if t != nil && t.kind == kPerm {
 			m = prog.MachineByID[t.name]
 		}
-		if !isEv || ev == haltEvent || m == nil || m.Spec || recv[string(ev)] ||
-			slices.ContainsFunc(m.States, func(st *StateDecl) bool { return st.On[string(ev)] != nil }) {
+		if ev == "" || ev == haltEvent || m == nil || m.Spec || recv[ev] ||
+			slices.ContainsFunc(m.States, func(st *StateDecl) bool { return st.On[ev] != nil }) {
 			continue
 		}
 		warn(s.Pos, fmt.Sprintf("add `on %s do ...` (or `ignore %s;`) to the states of %s it may reach", ev, ev, m.Name),
@@ -87,13 +85,40 @@ func (prog *Program) lint() {
 				continue
 			}
 			for _, e := range slices.Sorted(maps.Keys(s.On)) {
-				if tr := s.On[e]; (tr.Kind == Do || tr.Kind == Goto) && !named[e] {
+				if tr := s.On[e]; (tr.Kind == Do || tr.Kind == Goto) && uses[e] == 0 {
 					warn(tr.Pos, "send or raise "+e+" where it should happen, or remove the handler",
 						"%s.%s on %s: nothing sends or raises %s, so this handler never runs", m.Name, s.Name, e, e)
 				}
 			}
 		}
 	}
+}
+
+// constEvent is the event that e names, or "".
+func constEvent(e Expr) string {
+	if id, ok := e.(*IdentExpr); ok && id.Kind == Constant {
+		if ev, ok := id.Const.(EventV); ok {
+			return string(ev)
+		}
+	}
+	return ""
+}
+
+// onlyAnnounced is the events that are announced and that no machine is ever sent: nothing else uses them, such as a send, a
+// raise or a value, and each send names its event, so none takes one from a parameter or a payload.
+func onlyAnnounced(announced []Expr, sends []*SendStmt, uses map[string]int) map[string]bool {
+	if slices.ContainsFunc(sends, func(s *SendStmt) bool { return constEvent(s.Event) == "" }) {
+		return nil
+	}
+	n := map[string]int{}
+	for _, e := range announced {
+		n[constEvent(e)]++
+	}
+	only := map[string]bool{}
+	for ev := range n {
+		only[ev] = n[ev] == uses[ev]
+	}
+	return only
 }
 
 // entered is the states that d may enter: its start, and what the code that runs in an entered state may go to.

@@ -31,6 +31,8 @@ such as an install script, has none.
 - `pogo skill`: `pogo skill check` goes from a bug to its cause, its fix and the test that keeps it fixed.
 - `pogo check`, `pogo verify`: the error for `null` beside a machine's own type, such as `if (c != null)` with `var c: Call;`, says to write
   `default(Call)`.
+- `pogo verify`: an event that is only announced needs no rule that says so. Without one, each state of each machine failed with
+  `M never receives eDone in S`.
 
 ## Bug fixes
 

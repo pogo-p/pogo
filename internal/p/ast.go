@@ -84,6 +84,7 @@ type Program struct {
 	Warnings    []Warning              // lint findings from parsing; the program still loads
 	srcs        []Source               // the files parsed, for a probe to parse again with a fact added
 	tys         map[Expr]*ty           // every checked expression's type, for the verifier
+	specOnly    map[string]bool        // events that are announced and sent to no machine
 	nparts      int                    // machines, states, handlers and receive cases, numbered for activity coverage
 	globalRecvs []recvCase             // receive cases in global functions
 	codePures   map[*PureDecl]bool     // the pure functions code (not a proof) calls

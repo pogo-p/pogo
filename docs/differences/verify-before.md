@@ -13,6 +13,9 @@ invariant first: forall (y: eTwo, b: B) :: inflight y && y targets b && !b.one =
 what `A` sends with `send b, eOne; send b, eTwo;` arrives in that order. With the rule above it does: `b` won't take `eTwo` while an `eOne`
 that was sent before it still waits.
 
+**What it gives you:** a program that is right because of the order of its messages can be proved as it is, for any number of machines.
+Otherwise you'd have to change it first, so that `A` waits for an answer before it sends `eTwo`.
+
 "Sent before" is what every run has in common:
 
 - a machine sends its messages one after the other;
@@ -34,4 +37,5 @@ knows it and hasn't sent it on.
 - A `goto` on its way is an event in a rule, but before nothing, and nothing is before it.
 - It isn't a keyword: a variable called `before` still works.
 
-**To stay compatible with P:** have the sender wait for an answer between its two sends.
+**To stay compatible with P:** P's compiler rejects a file with `before` in it, and here is [why pogo adds it](README.md#why-pogo-may-add-to-ps-proofs).
+Without it, have the sender wait for an answer between its two sends.

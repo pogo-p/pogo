@@ -14,3 +14,6 @@ lets you say so: with the invariant above, an acceptor that hasn't started has p
 - It only reads the state and adds no assumption, so it can't make a proof unsound.
 - It's an error where `m` may be a machine that some `goto` sends back into its start state.
 - It isn't a keyword: a variable called `started` still works, and `started(x)` is a call.
+
+**To stay compatible with P:** P's compiler rejects a file with `started m` in it, and here is
+[why pogo adds it](README.md#why-pogo-may-add-to-ps-proofs). Keep such rules in a file that you don't give to P.

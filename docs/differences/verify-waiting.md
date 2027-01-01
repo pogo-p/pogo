@@ -22,4 +22,6 @@ above, `Client never receives eAnswer in Asking` stays unproved
 - It isn't a keyword: a variable called `waiting` still works, and `waiting(x)` is a call. So a name has to follow, with its fields if
   any: `waiting r.client`.
 
-**To stay compatible with P:** give each wait a state of its own, with `on eAnswer` in it, and use `c is WaitingForAnswer`.
+**To stay compatible with P:** P's compiler rejects a file with `waiting c` in it, and here is
+[why pogo adds it](README.md#why-pogo-may-add-to-ps-proofs). Without it, give each wait a state of its own, with `on eAnswer` in it, and use
+`c is WaitingForAnswer`.

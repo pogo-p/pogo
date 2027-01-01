@@ -45,6 +45,20 @@ claim that doesn't hold), pogo doesn't follow it.
 | [Casting an event to its kind (`e as eX`)](verify-event-cast.md) | pogo accepts it, P doesn't |
 | [Smaller gaps](smaller-gaps.md) | `seq` in proofs, proofs beside tests in one file, and seven more |
 
+### Why pogo may add to P's proofs
+
+`started`, `waiting`, `before` and `measure` aren't in P, and its compiler rejects a file that uses one. Without them, some correct programs
+have no proof. They take nothing away from P:
+
+- **No P program changes.** Each stands where P allows no name, as in `started m`, `x before y` or `measure m for S`. So no file that P
+  accepts uses one, and a variable of that name still works.
+- **They're only for proofs.** Machines and specs can't do anything with them, so what runs stays plain P.
+- **They let nothing wrong through.** `started` and `waiting` only read the state. `before` leaves out only steps that no run of P takes, and
+  a `measure` is one thing more to prove. A proof in P says why, for [`before`](../../testdata/pogo/reductions/before.p) and for
+  [`measure`](../../testdata/pogo/reductions/measure.p).
+
+Keep the rules that use them in a file that you don't give to P. P's checker rejects each file with a `pure` or an `invariant` as it is.
+
 ## Differs in use, or isn't supported
 
 | Page | In one line |

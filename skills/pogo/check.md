@@ -45,17 +45,34 @@ It is for the other bugs, which are often the same one.
    it.
 3. **Say the cause in one sentence** before you change anything: "after A and before B, C can come, as ...". Then look for the other places
    where the same can happen, such as each function that relies on the same check.
-4. **Fix the cause, the same way in the code and in the model**, not the rule or the test's numbers. What must not be parted becomes one
-   step: one locked section, one transaction, one event.
-5. **Run `pogo check -x` on all tests.** A bug again? Often the same rule breaks in a second way: back to 1. Does each say `proven`? Then
-   you are done with the model. You have seen the rule fail, so don't break it on purpose, don't add larger tests, which take minutes and
-   seldom find more, and don't go on to `pogo verify`.
+4. **Fix the cause in the model first**, not the rule or the test's numbers: the first idea is often not enough, and here you see that in
+   seconds. What must not be parted becomes one step: one locked section, one transaction, one event. Give each part of the fix a `param`
+   of its own.
+5. **Run `pogo check -x` on all tests.** A bug again? Often the same rule breaks in a second way: back to 1. Does each say `proven`? Go
+   through "Is the model too small?" below, then make the same fix in the code.
 6. **Add a test to the real code** that fails without the fix. Hold one step back: a fake service that answers late or not at all, a
    callback that waits for a channel, in Go `testing/synctest`. Is there nothing to hold back, as between two locks? Run it many times.
+7. **Put the real code under stress**, before the fix and after it: a small program that makes the calls of the complaint without a pause
+   and checks the rule. Set limits and timers small, so that rare paths run often. It should fail before the fix, and run for a minute
+   after it: if it never fails, it shows nothing, so say so. It still fails, although the model is proven? The model lacks a step: add it.
 
 Tell the user what happens in their code's terms, with its functions and lines: "the first client", not `Client(3)`.
 
 `pogo check --seed <n> -t <test>` runs a random schedule again.
+
+## Is the model too small?
+
+A wrong fix is `proven` too if the model leaves out what breaks it. Read the code around the fix once more, and add what is missing, one
+thing at a time, each with a `param`, so that a test can leave it out and stay small:
+
+- **A step in the model that is several in the code.** A job that reads, works and writes back is three. So is a change in two places:
+  for a moment only one of them is done. Steps are one only if the same lock or transaction covers them: which one is it?
+- **Two of each job at a time**, if the code lets them, and a second round of it.
+- **A reader that looks in several places, one after the other**: a step for each. The data can move while it is between two of them.
+- **What the bug has left behind**: a test that starts with the wrong data already there. If the fix doesn't help with that, tell the user.
+- **The fix without one of its parts**, for each part: the rule must break. If it doesn't, that part isn't needed, or a test is missing.
+
+A third machine of a kind seldom finds more.
 
 ## It doesn't finish
 
@@ -71,8 +88,8 @@ Every machine multiplies the states. In this order:
 
 ## After `proven`
 
-It covers this test, with its number of machines: tell the user so. That is enough for most fixes. Only if they ask for a proof for any
-number of machines, `pogo skill verify`: it is experimental, and takes much longer.
+It covers this test, with its number of machines: tell the user so. That is enough for most fixes, once you have been through "Is the model
+too small?". Only if they ask for a proof for any number of machines, `pogo skill verify`: it is experimental, and takes much longer.
 
 More: [what each message means](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/messages.md),
 [tuning](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/tuning.md).

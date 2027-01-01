@@ -3,6 +3,11 @@
 pogo checks the model, not the code: a step that you leave out or merge hides its bug. Read the code first. Is it Go? `pogo skill go` has
 its locks, channels and calls in P.
 
+**Is something wrong now and then, and nobody knows why?** Start with the rules that the code relies on. Its comments often say them:
+"must", "always", "never", "invariant". For each function and background job that writes the data of the complaint, ask whether a rule
+still holds after each of its steps, with the others running, and model those where you aren't sure. There can be more than one cause:
+don't stop at the first.
+
 1. **Agree on one rule**, about what must never happen: "two users never get the same seat". If the user names none, propose the one that
    would hurt most when broken.
 2. **A machine for each thing that runs at the same time** (requests, workers, cron jobs), and for each thing they share (a database, a

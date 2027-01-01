@@ -35,6 +35,8 @@ such as an install script, has none.
   `M never receives eDone in S`.
 - `pogo verify`, `pogo lint`: a rule that says `sent e` or `inflight e` of an event that is only announced gets a warning: no machine is sent
   it, so the rule holds whatever the program does.
+- `pogo skill`: `pogo skill check` says how to see that a fix is complete: what a model that is too small leaves out, and a stress test of
+  the real code. `pogo skill modeling` says where to start when nobody knows the cause.
 
 ## Bug fixes
 

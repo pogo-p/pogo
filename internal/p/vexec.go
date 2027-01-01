@@ -2235,9 +2235,7 @@ func (x *exec) callExpr(st *sstate, e *CallExpr, use *callUse) term {
 			vars[i] = sortedVar(sym("b", p.Name), x.v.s.of(x.v.s.ty(p.Type), e.Pos))
 			defer st.bind(p.Name, vars[i])()
 		}
-		x.q.binders++
-		body := x.expr(st, e.Pure.Body)
-		x.q.binders--
+		body := x.bound(st, e.Pure.Body)
 		x.unfolds[e.Pure]--
 		if again {
 			x.reunfolds--
@@ -2949,6 +2947,16 @@ func (x *exec) foreign(st *sstate, f *FunDecl, args []term, pos Pos) term {
 	return ret
 }
 
+// bound is the body e of a quantifier or pure function. A call in it leaves its variables in st's path condition: they can't leave e.
+func (x *exec) bound(st *sstate, e Expr) term {
+	pc := st.pc
+	x.q.binders++
+	t := x.expr(st, e)
+	x.q.binders--
+	st.pc = pc
+	return t
+}
+
 func (x *exec) quant(st *sstate, e *QuantExpr) term {
 	var vars []term
 	var sorts []string
@@ -2982,9 +2990,7 @@ func (x *exec) quant(st *sstate, e *QuantExpr) term {
 	var each func(i int, guards []term) bool // whether one value alone decided it, so the rest don't matter
 	each = func(i int, guards []term) bool {
 		if i == len(e.Bound) {
-			x.q.binders++
-			body := x.expr(st, e.Body)
-			x.q.binders--
+			body := x.bound(st, e.Body)
 			t, decides, idle := implies(and(guards...), body), smtFalse, smtTrue
 			if e.Exists {
 				t, decides, idle = and(append(guards, body)...), smtTrue, smtFalse

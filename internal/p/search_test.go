@@ -191,6 +191,29 @@ Proof { prove few; }
 	}
 }
 
+// TestVerifySearchCallInQuantifier: a call in a quantifier's body leaves the path condition after it as it was, so the
+// operator around the quantifier doesn't name its variable.
+func TestVerifySearchCallInQuantifier(t *testing.T) {
+	prog, err := p.Parse(p.Source{Name: "call.p", Text: `
+fun at(m: map[int, int], k: int): int { if (k in m) { return m[k]; } return 0; }
+machine M { var waiting: seq[int]; var top: map[int, int]; start state A { } }
+Theorem T { invariant last: forall (m: M, a: int) ::
+  at(m.top, a) == 0 || (exists (i: int) :: 0 <= i && i < sizeof(m.waiting) && m.waiting[i] == at(m.top, a)); }
+Proof { prove T; }
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := prog.Verify(t.Context(), p.VerifyOptions{Workers: 2, Timeout: 5 * time.Second, Machines: 1, Depth: 1,
+		Messages: 1, SearchTimeout: searchTime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Counterexamples) == 0 || len(res.Search.Unknown) > 0 {
+		t.Errorf("counterexamples %+v, unknown %q", res.Counterexamples, res.Search.Unknown)
+	}
+}
+
 // TestVerifySearchAssertion: a trace that breaks an assertion replays up to it and fails there in the interpreter, and
 // no trace or induction step runs past a failed assertion (a P run stops there): x never reaches 3.
 func TestVerifySearchAssertion(t *testing.T) {

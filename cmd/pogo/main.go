@@ -647,8 +647,14 @@ func writeTrace(cfg *config.Config, r p.Result, story string, traces map[string]
 // saveTrace writes the trace file of a test, and returns where.
 func saveTrace(cfg *config.Config, test, body string, traces map[string]bool) (string, error) {
 	name := filepath.Join(cfg.Output.Dir, traceFile(test, traces))
+	_, err := os.Stat(filepath.Join(cfg.Dir, cfg.Output.Dir))
 	if err := writeUnder(cfg.Dir, name, []byte(term.Printable(body)), 0o600); err != nil {
 		return "", err
+	}
+	if errors.Is(err, fs.ErrNotExist) { // a folder of pogo's own: git leaves it out
+		if err := writeUnder(cfg.Dir, filepath.Join(cfg.Output.Dir, ".gitignore"), []byte("*\n"), 0o600); err != nil {
+			return "", err
+		}
 	}
 	return filepath.Join(cfg.Dir, name), nil
 }

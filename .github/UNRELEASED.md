@@ -27,6 +27,7 @@ such as an install script, has none.
 - `pogo check`: its help says what it takes, what `-x` is for, how to limit it and what it exits with. `pogo help check` prints it, as does `pogo help` with any
   other command. `pogo --version` works.
 - `pogo check`: random schedules without a bug end with a note that `-x` tries every one.
+- `pogo check`, `pogo gen`: the folder that they make for traces, `pogo-out/`, has a `.gitignore`, so that git leaves it out.
 - `pogo skill`: `pogo skill check` goes from a bug to its cause, its fix and the test that keeps it fixed.
 
 ## Bug fixes

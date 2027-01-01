@@ -55,7 +55,7 @@ It is for the other bugs, which are often the same one.
 
 Tell the user what happens in their code's terms, with its functions and lines: "the first client", not `Client(3)`.
 
-`pogo check --seed <n> -t <test>` runs a random schedule again. pogo-out/, where the traces are, belongs in `.gitignore`.
+`pogo check --seed <n> -t <test>` runs a random schedule again.
 
 ## It doesn't finish
 

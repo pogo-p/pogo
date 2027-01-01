@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -198,4 +200,22 @@ test one [main=M]: { M, Other };
 		{"in a receive", "GO", "receive { case eBack: { } }", []string{"check", "-x"}, 1, "       M(1) in S, waiting, n = 4\n       Other(2) in S\n"},
 		{"not started", "GO", "assert false;", []string{"check", "-x"}, 1, "       M(1) in S, n = 4\n       Other(2) hasn't started\n"},
 	})
+}
+
+// TestTraceFolderIgnored: git leaves out the folder that pogo makes for its traces, and one that was there stays as it is.
+func TestTraceFolderIgnored(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "bad.p", "machine M { start state S { entry { assert false; } } }\ntest one [main=M]: { M };\n", "mine/notes.txt", "keep")
+	for dir, want := range map[string]bool{"pogo-out": true, "deep/er": true, "mine": false, ".": false} {
+		for range 2 {
+			var out, errs strings.Builder
+			if code := run(t.Context(), []string{"check", "--set", "output.dir=" + dir, "bad.p"}, &out, &errs); code != exitFound {
+				t.Fatalf("%s: exit %d: %s", dir, code, errs.String())
+			}
+		}
+		got, err := os.ReadFile(filepath.Join(dir, ".gitignore")) //nolint:gosec // a folder of the test
+		if (err == nil) != want || want && string(got) != "*\n" {
+			t.Errorf("%s: %q, %v", dir, got, err)
+		}
+	}
 }

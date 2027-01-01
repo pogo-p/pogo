@@ -19,6 +19,7 @@ after `this`. `pogo lint` shows its warnings the same way.
 | `expected ..., found ...` | the code isn't P | compare it with [Learn P](learn-p.md) |
 | `... is a P keyword, so it can't be a name` | P uses this word itself, such as `data` or `keys` | rename it |
 | `type mismatch: got string, want int` | a value of another type is needed | change the value, or the type of the variable |
+| `got null, want Call; for no machine, write default(Call)` | P takes `null` only for the type `machine`, not for a machine's own type | write what it says, in `==` and `!=` too |
 | `warning: ...` | the program runs, but this is probably a mistake | do what the end of the line says |
 
 ## pogo check: no bug

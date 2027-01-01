@@ -162,6 +162,33 @@ func TestMachineInKindSet(t *testing.T) {
 	}
 }
 
+// TestNullOfAMachinesType: null doesn't fit a variable of a machine's own type, as in P, and the error says what does.
+func TestNullOfAMachinesType(t *testing.T) {
+	for stmt, want := range map[string]string{
+		"c = default(Call); m = null;":       "",
+		"if (c == default(Call)) { m = c; }": "",
+		"c = null;":                          "got null, want Call; for no machine, write default(Call)",
+		"send this, eCall, null;":            "got null, want Call; for no machine, write default(Call)",
+		"if (c != null) { m = c; }":          "operator != doesn't apply to Call and null; for no machine, write default(Call)",
+		"if (null == c) { m = c; }":          "operator == doesn't apply to null and Call; for no machine, write default(Call)",
+		"c = null as Call;":                  "can't cast null as Call; for no machine, write default(Call)",
+		"c = null to Call;":                  "can't convert null to Call; for no machine, write default(Call)",
+		"p = (n = 1, c = null);":             "want (n:int,c:Call); for no machine, write default(Call)",
+		"if (null in s) { n = 1; }":          "operator in doesn't apply to null and set[Call]; for no machine, write default(Call)",
+		"n = null;":                          "got null, want int\n",
+		"if (n == null) { n = 1; }":          "operator == doesn't apply to int and null\n",
+	} {
+		_, err := p.Parse(p.Source{Name: "n.p", Text: "event eCall: Call;\nmachine Call { start state S { ignore eCall; } }\n" +
+			"machine M { var c: Call; var m: machine; var n: int; var s: set[Call]; var p: (n: int, c: Call); start state S { entry { " + stmt + " } ignore eCall; } }"})
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s: %v", stmt, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error()+"\n", want)):
+			t.Errorf("%s: got %v, want %q", stmt, err, want)
+		}
+	}
+}
+
 // TestLintRules: a send no state of the target's machine takes, a state no goto reaches, and a handler for an event
 // nothing names each warn with the line to change; the fixed program warns of none.
 func TestLintRules(t *testing.T) {

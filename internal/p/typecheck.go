@@ -661,7 +661,24 @@ func (c *checker) returnsAt(s Stmt) bool {
 }
 
 func (c *checker) mismatch(pos Pos, got, want *ty) {
-	panic(errAt(pos, "type mismatch: got %s, want %s", got, want))
+	panic(errAt(pos, "type mismatch: got %s, want %s%s", got, want, insteadOfNull(got, want)))
+}
+
+// insteadOfNull is the end of an error about null and a machine's own type, such as Call, in tuples too: in P only the type
+// machine takes null.
+func insteadOfNull(a, b *ty) string {
+	if b.kind == kNull {
+		a, b = b, a
+	}
+	if a.kind == kNull && b.kind == kPerm {
+		return fmt.Sprintf("; for no machine, write default(%s)", b.name)
+	}
+	for i := range min(len(a.elems), len(b.elems)) {
+		if s := insteadOfNull(a.elems[i], b.elems[i]); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // assign requires an expression's value to fit a variable or parameter of type want.
@@ -1266,7 +1283,7 @@ func (c *checker) binary(e *BinaryExpr) *ty {
 	}
 	l, r := c.expr(e.X), c.expr(e.Y)
 	both := func(k tyKind) bool { return l.kind == k && r.kind == k }
-	ok := true
+	ok, beside := true, r // what l has to fit
 	switch e.Op {
 	case "+":
 		ok = both(kString) || both(kInt) || both(kFloat)
@@ -1280,10 +1297,10 @@ func (c *checker) binary(e *BinaryExpr) *ty {
 		switch r.kind {
 		case kMap:
 			c.expects(r.key, e.X)
-			ok = member(r.key)
+			ok, beside = member(r.key), r.key
 		case kSeq, kSet:
 			c.expects(r.elem, e.X)
-			ok = member(r.elem)
+			ok, beside = member(r.elem), r.elem
 		default:
 			panic(errAt(e.Pos, "in needs a seq, set or map, not %s", r))
 		}
@@ -1296,7 +1313,7 @@ func (c *checker) binary(e *BinaryExpr) *ty {
 		ok = both(kBool)
 	}
 	if !ok {
-		panic(errAt(e.Pos, "operator %s doesn't apply to %s and %s", e.Op, l, r))
+		panic(errAt(e.Pos, "operator %s doesn't apply to %s and %s%s", e.Op, l, r, insteadOfNull(l, beside)))
 	}
 	if arithOps[e.Op] {
 		return l
@@ -1424,7 +1441,7 @@ func (c *checker) cast(e *CastExpr) *ty {
 	from, to := c.expr(e.X), c.typ(e.T)
 	if !e.To {
 		if !assignable(to, from) && !assignable(from, to) {
-			panic(errAt(e.Pos, "can't cast %s as %s", from, to))
+			panic(errAt(e.Pos, "can't cast %s as %s%s", from, to, insteadOfNull(from, to)))
 		}
 		return to
 	}
@@ -1451,7 +1468,7 @@ func (c *checker) cast(e *CastExpr) *ty {
 	default:
 	}
 	if !ok {
-		panic(errAt(e.Pos, "can't convert %s to %s", from, to))
+		panic(errAt(e.Pos, "can't convert %s to %s%s", from, to, insteadOfNull(from, to)))
 	}
 	return to
 }

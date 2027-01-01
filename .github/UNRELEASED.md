@@ -29,6 +29,8 @@ such as an install script, has none.
 - `pogo check`: random schedules without a bug end with a note that `-x` tries every one.
 - `pogo check`, `pogo gen`: the folder that they make for traces, `pogo-out/`, has a `.gitignore`, so that git leaves it out.
 - `pogo skill`: `pogo skill check` goes from a bug to its cause, its fix and the test that keeps it fixed.
+- `pogo check`, `pogo verify`: the error for `null` beside a machine's own type, such as `if (c != null)` with `var c: Call;`, says to write
+  `default(Call)`.
 
 ## Bug fixes
 

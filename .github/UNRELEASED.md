@@ -33,6 +33,8 @@ such as an install script, has none.
   `default(Call)`.
 - `pogo verify`: an event that is only announced needs no rule that says so. Without one, each state of each machine failed with
   `M never receives eDone in S`.
+- `pogo verify`, `pogo lint`: a rule that says `sent e` or `inflight e` of an event that is only announced gets a warning: no machine is sent
+  it, so the rule holds whatever the program does.
 
 ## Bug fixes
 

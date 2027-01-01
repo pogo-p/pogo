@@ -61,6 +61,7 @@ func (prog *Program) lint() {
 		prog.Warnings = append(prog.Warnings, Warning{Pos: at, Msg: fmt.Sprintf(msg, args...), Hint: hint})
 	}
 
+	prog.lintNeverSent(warn)
 	for _, s := range sends {
 		ev := constEvent(s.Event)
 		t := prog.tys[s.Target]
@@ -91,6 +92,28 @@ func (prog *Program) lint() {
 				}
 			}
 		}
+	}
+}
+
+// lintNeverSent warns where a rule asks whether an event was sent, or is on its way, that is only announced: it never is, so a
+// rule about all those events holds whatever the program does.
+func (prog *Program) lintNeverSent(warn func(at Pos, hint, msg string, args ...any)) {
+	first := map[string]*FlyingExpr{} // by event
+	for e := range prog.tys {
+		if e, ok := e.(*FlyingExpr); ok {
+			if ev := prog.tys[e.X].name; prog.specOnly[ev] && (first[ev] == nil || e.compare(first[ev].Pos) < 0) {
+				first[ev] = e
+			}
+		}
+	}
+	for _, ev := range slices.Sorted(maps.Keys(first)) {
+		e := first[ev]
+		word := "inflight"
+		if e.Sent {
+			word = "sent"
+		}
+		warn(e.Pos, "keep what the rule needs in a variable of a spec that observes "+ev,
+			"`%s %s` is never true: %s is only announced, and no machine is sent it", word, written(e.X), ev)
 	}
 }
 

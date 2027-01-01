@@ -32,7 +32,7 @@ Read it as: take any two clients `a` and `b`. If both are holding the lock, they
 | `a ==> b` | if a, then b |
 | `c is Holding` | c is in state `Holding` |
 | `s.owner` | a machine's variable. Only rules may look inside a machine |
-| `inflight e` | event e was sent, and nobody has taken it yet |
+| `inflight e` | event e was sent, and nobody has taken it yet. Never true of an event that is only announced |
 | `e targets c` | event e was sent to c |
 
 This works because the states have good names. If a rule is hard to write, the machine often misses a state.

@@ -208,6 +208,12 @@ func TestLintRules(t *testing.T) {
 			"fun f() { while (true) { h(); } } fun h() { raise eGo; } fun g(n: int) { if (n > 0) { k(); } } fun k() { goto W; } }\n" +
 			"machine N { start state S { entry { send new M(), eGo; } } }", ""},
 		{"handler never runs", "event eGo;\nmachine M { start state S { on eGo do { } } }", "M.S on eGo: nothing sends or raises eGo"},
+		{"a rule about an event that is only announced", "event eDone; event eGo;\nmachine M { start state S { entry { announce eDone; } } }\n" +
+			"invariant one: forall (e: eDone, f: eDone) :: sent e && sent f ==> e == f;", "`sent e` is never true: eDone is only announced"},
+		{"a rule about an event that is sent too", "event eDone;\nmachine M { start state S { entry { announce eDone; send this, eDone; } ignore eDone; } }\n" +
+			"invariant one: forall (e: eDone) :: sent e;", ""},
+		{"a rule about an event that a function may send", "event eDone;\nfun Tell(m: machine, e: event) { send m, e; }\n" +
+			"machine M { start state S { entry { announce eDone; Tell(this, eDone); } ignore eDone; } }\ninvariant one: forall (e: eDone) :: inflight e;", ""},
 		{"clean", "event eGo;\nmachine Car { start state S { on eGo goto T; } state T { ignore eGo; } }\n" +
 			"machine M { var c: Car; start state S { entry { send c, eGo; } } }", ""},
 	} {

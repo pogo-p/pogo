@@ -209,7 +209,7 @@ func (ps *parser) topDecl() {
 		ps.testDecl(true)
 	case ps.proofDecl():
 	default:
-		panic(errAt(t.pos, "expected a declaration (type enum event fun machine spec scenario interface param module test implementation pure invariant axiom init-condition Lemma Theorem Proof), found %s", describe(t)))
+		panic(errAt(t.pos, "expected a declaration (type enum event fun machine spec scenario interface param module test implementation pure invariant measure axiom init-condition Lemma Theorem Proof), found %s", describe(t)))
 	}
 }
 
@@ -230,6 +230,8 @@ func (ps *parser) proofDecl() bool {
 		define(ps.prog, pr.Pures, "pure function", name, npos, d)
 	case ps.is("invariant"):
 		ps.invariant("")
+	case ps.accept("measure"): // no keyword: no other declaration begins with a name
+		ps.measure()
 	case ps.accept("axiom"):
 		pr.Axioms = append(pr.Axioms, ps.expr())
 		ps.expect(";")
@@ -268,10 +270,14 @@ func (ps *parser) invariant(group string) *Invariant {
 	ps.expect(":")
 	inv := &Invariant{Pos: pos, Name: name, Body: ps.expr()}
 	ps.expect(";")
-	pr := &ps.prog.Proofs
-	define(ps.prog, pr.InvByName, "invariant", name, pos, inv)
-	pr.Invariants = append(pr.Invariants, inv)
+	ps.declare(inv)
 	return inv
+}
+
+func (ps *parser) declare(inv *Invariant) {
+	pr := &ps.prog.Proofs
+	define(ps.prog, pr.InvByName, "invariant", inv.Name, inv.Pos, inv)
+	pr.Invariants = append(pr.Invariants, inv)
 }
 
 // prove parses `prove (goals | * | default) [using (premises | *)] [except invariants];`.

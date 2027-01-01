@@ -314,7 +314,9 @@ func (x *indexer) proofs() {
 		if !grouped[inv] {
 			x.root(KindInvariant, inv.Name, inv.Pos, nil)
 		}
-		x.expr(inv.Body)
+		for _, e := range inv.reads() {
+			x.expr(e)
+		}
 	}
 	for _, e := range slices.Concat(pr.Axioms, pr.Inits) {
 		x.expr(e)

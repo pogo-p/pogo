@@ -110,6 +110,25 @@ too, so a wrong one doesn't slip in. Most protocols need these:
 - **Who gets which event?** The `m == server()` in `asking`.
 - **What does each loop keep true?** Its own `invariant`, between the `foreach (...)` and its `{`.
 
+## What must happen in the end
+
+A `measure` proves that no run stays in a `hot` state of a `spec`. Here each client asks three times, and is done after the last answer:
+
+```c
+measure served for Served: (client().left, exists (e: eAsk) :: inflight e) by (e: event) :: e is eAsk || e is eAnswer;
+```
+
+- **The numbers** in the brackets go down until the spec is in a `cold` state, the first counting most. They are an `int` that is never
+  below 0, or a `bool`, which goes down from true to false. Here: how many answers are still to come, and then whether the server has still
+  to get the question.
+- **`by`** picks the messages that bring them down. While the spec is hot, one must be on its way to a machine that can take it, and taking
+  it must lower a number. Until then no step may raise one, or leave such a message where its machine defers it.
+- Say first, as invariants, what is true while the spec is hot: `Served is Waiting ==> client().left > 0`.
+- Declare `cold` the states where nothing is owed. In one that is neither, the spec still counts as hot.
+- Only pogo reads a `measure`: P's compiler rejects the file, so keep it in a file of its own.
+
+[Each message it may print](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/differences/verify-measure.md).
+
 ## It stays unknown
 
 1. Give each `prove` a short `using` list.
@@ -120,9 +139,9 @@ too, so a wrong one doesn't slip in. Most protocols need these:
 
 ## Tell the user
 
-What the proof rests on: each `init-condition` and `axiom`, and what the model leaves out. `int` has no upper limit in a proof. A proof says
-nothing about what must happen in the end: that is a `hot` state and `pogo check`. `pogo verify` only reports a run of a few machines that
-`ends in hot state`; if a machine is missing in that run, add the `init-condition` of its hint.
+What the proof rests on: each `init-condition` and `axiom`, and what the model leaves out. `int` has no upper limit in a proof. An invariant
+says nothing about what must happen in the end: without a `measure`, `pogo verify` only reports a run of a few machines that
+`ends in hot state`, and `pogo check` looks further. If a machine is missing in that run, add the `init-condition` of its hint.
 
 More: [invariants](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/invariants.md),
 [helping the solver](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/internals/verify.md).

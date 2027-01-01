@@ -106,7 +106,7 @@ func wordsAt(l nesting) (out []string) {
 }
 
 var declarations = wordSet(`type enum event fun machine spec scenario interface param module test implementation pure
-	invariant axiom init Lemma Theorem Proof`)
+	invariant measure axiom init Lemma Theorem Proof`)
 
 // starts guesses the level of what begins at the next token, by its word at the start of a line.
 func (ps *parser) starts() nesting {

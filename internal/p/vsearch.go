@@ -342,9 +342,7 @@ func (v *verifier) preludeOf(kinds []*MachineDecl, sets []int, pures []string, a
 
 // unrolling is an empty one in v's world. Searches run side by side, so what they read of the program is worked out here, before.
 func (v *verifier) unrolling(q *query) *unrolling {
-	if v.s.sent == nil {
-		v.s.sent = slices.DeleteFunc(v.s.events(), func(ev string) bool { return !v.sends(ev) })
-	}
+	v.sent()
 	return &unrolling{v: v, q: q, kinds: v.kinds}
 }
 
@@ -402,7 +400,7 @@ func (u *unrolling) targetKeys(never map[failing]bool) []string {
 func (u *unrolling) targetsAt(g *globals, invs []*Invariant) []target {
 	var out []target
 	for _, inv := range invs {
-		t := target{what: "invariant " + inv.Name, at: inv.Pos, inv: inv}
+		t := target{what: inv.title(), at: inv.Pos, inv: inv}
 		if bound, quants, _, _ := peel(inv.Body); len(bound) > 0 {
 			guards, core := u.instantiate(g, inv.Body, func(i int) term {
 				sort := u.v.s.of(u.v.s.ty(bound[i].Type), quants[i].Pos)
@@ -1245,7 +1243,7 @@ func (v *verifier) search(ctx context.Context, bin string, invs []*Invariant, st
 		}
 	}
 	for _, inv := range invs {
-		what := "invariant " + inv.Name
+		what := inv.title()
 		if !slices.ContainsFunc(out, func(c Counterexample) bool { return c.What == what }) {
 			sr.Untraced = append(sr.Untraced, what)
 		}
@@ -1628,6 +1626,9 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 			continue
 		}
 		c := Counterexample{What: t.what, At: t.at, Machines: n, Steps: steps, Replayed: unplayed == "", Unplayed: unplayed, Hint: hint}
+		if t.inv != nil {
+			c.Hint = cmp.Or(t.inv.Measure.broken(), hint)
+		}
 		if t.spec != nil {
 			lines, flying := unstarted.lines(p)
 			before := Step{InFlight: flying}

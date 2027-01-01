@@ -298,8 +298,19 @@ const consistencyLimit = leastLimit
 const leastLimit = time.Second
 
 func (prog *Program) newVerifier(o VerifyOptions) *verifier {
-	return &verifier{prog: prog, s: newSorts(prog), keys: finiteKeys, unrolls: o.Unroll, budget: o.UnrollBudget << 20,
+	v := &verifier{prog: prog, s: newSorts(prog), keys: finiteKeys, unrolls: o.Unroll, budget: o.UnrollBudget << 20,
 		capped: new(atomic.Bool), sized: sizedColls(prog), closed: &closedCache{m: map[*StateDecl]*closedProof{}}}
+	if _, ms := measures(prog.Proofs.Invariants); ms != nil {
+		v.sent()
+	}
+	return v
+}
+
+// sent has v.s list the events that the program sends, before what encodes side by side reads that.
+func (v *verifier) sent() {
+	if v.s.sent == nil {
+		v.s.sent = slices.DeleteFunc(v.s.events(), func(ev string) bool { return !v.sends(ev) })
+	}
 }
 
 // Verify proves the program's invariants with an SMT solver.
@@ -439,7 +450,7 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 				case vd == Proved || vd == Stopped:
 				case ob.deep != "":
 					got.Hint = ob.deep
-				case ob.hint != nil:
+				case ob.hint != nil && (vd != Refuted || ob.inv == nil): // a run breaks a rule whatever is added
 					got.Hint = ob.hint()
 				}
 				_, capped := checks[refs[ji][oi]].splits()
@@ -517,6 +528,14 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 	}
 	search := searched(cmds, res.Results)
 	b.prove(invariants(cmds, func(i int) bool { return !unfinished(cmds[i], res.Results[i]) }), search)
+	live = slices.DeleteFunc(live, func(sp *MachineDecl) bool {
+		cools := cooled(cmds, res.Results, sp)
+		if cools {
+			b.settle(endsHot(sp), errProved)
+		}
+		return cools
+	})
+	ends = ends && len(live) > 0
 	proved := res.OK()
 	if explicit && o.Strategy == StrategyProofFirst && (!proved || ends) {
 		xp = v.startExplore(xctx, bin, all, o, 0, b)
@@ -539,14 +558,15 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 		if err != nil {
 			return nil, err
 		}
-		res.Exhausted = !proved && res.Search.Exhausted && len(res.Unproven) == 0 && !contradictory &&
+		_, open := measures(search) // of steps too, which the search doesn't look at
+		res.Exhausted = !proved && res.Search.Exhausted && len(res.Unproven) == 0 && !contradictory && len(open) == 0 &&
 			!slices.ContainsFunc(res.Counterexamples, func(c Counterexample) bool { return c.Induction == "" })
 		res.dropHints()
 	}
 	res.Stopped = b.stopped()
 	for _, sp := range live {
 		if !slices.ContainsFunc(res.Counterexamples, func(c Counterexample) bool { return c.Hot != "" && c.At == sp.Pos }) {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: a proof doesn't say whether spec %s leaves its hot states: %s", sp.Pos, sp.Name,
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: no measure proves that spec %s leaves its hot states: %s", sp.Pos, sp.Name,
 				res.Search.ends(ends && !res.Stopped)))
 		}
 	}
@@ -743,6 +763,21 @@ func searched(cmds []vcmd, results []ProofResult) []*Invariant {
 		func(inv *Invariant) bool { return slices.Contains(proved, inv) })
 }
 
+// cooled says that a measure of spec sp is proved, as is all that its proof rests on.
+func cooled(cmds []vcmd, results []ProofResult, sp *MachineDecl) bool {
+	var holds func(inv *Invariant) bool // ends: no goal rests on itself
+	holds = func(inv *Invariant) bool {
+		for i, c := range cmds {
+			if slices.Contains(c.goals, inv) && !unfinished(c, results[i]) && !slices.ContainsFunc(c.premises, func(p *Invariant) bool { return !holds(p) }) {
+				return true
+			}
+		}
+		return false
+	}
+	_, ms := measures(invariants(cmds, func(int) bool { return true }))
+	return slices.ContainsFunc(ms, func(inv *Invariant) bool { return inv.Measure.of == sp && holds(inv) })
+}
+
 // unproven lists premises no command proved.
 func unproven(cmds []vcmd, results []ProofResult) []string {
 	proved := map[string]bool{}
@@ -769,10 +804,32 @@ func (prog *Program) commands(only []string) ([]vcmd, error) {
 	if len(pr.Invariants) == 0 && len(pr.Blocks) == 0 {
 		return nil, errors.New("nothing to verify: no invariants or proofs")
 	}
-	if len(pr.Blocks) == 0 {
-		return []vcmd{{name: "default", premises: pr.Invariants, dflt: true, implied: true}, {name: "all invariants", goals: pr.Invariants}}, nil
-	}
 	var out []vcmd
+	// each measure is a command of its own, resting on the other goals: what it asks of messages would only slow their proofs
+	add := func(c vcmd) {
+		plain, ms := measures(c.goals)
+		if c.goals = plain; len(plain) > 0 || len(ms) == 0 {
+			out = append(out, c)
+		}
+		name := c.name
+		for _, inv := range ms {
+			if len(plain)+len(ms) > 1 {
+				name = c.name + ": " + inv.title()
+			}
+			out = append(out, vcmd{name: name, goals: []*Invariant{inv}, premises: slices.Concat(c.premises, plain), implied: c.implied})
+		}
+	}
+	if len(pr.Blocks) == 0 {
+		plain, ms := measures(pr.Invariants)
+		out = []vcmd{{name: "default", premises: plain, dflt: true, implied: true}}
+		if len(plain) > 0 {
+			out = append(out, vcmd{name: "all invariants", goals: plain})
+		}
+		for _, inv := range ms {
+			out = append(out, vcmd{name: inv.title(), goals: []*Invariant{inv}, premises: plain, implied: true})
+		}
+		return out, nil
+	}
 	found := map[string]bool{}
 	for i, b := range pr.Blocks {
 		name := b.Name
@@ -784,7 +841,7 @@ func (prog *Program) commands(only []string) ([]vcmd, error) {
 		}
 		found[b.Name] = true
 		for _, c := range b.Cmds {
-			out = append(out, vcmd{name: name + ": " + c.describe(), goals: c.Goals, premises: c.Premises, dflt: c.Default})
+			add(vcmd{name: name + ": " + c.describe(), goals: c.Goals, premises: c.Premises, dflt: c.Default})
 		}
 	}
 	for _, n := range only {
@@ -924,8 +981,11 @@ func (c check) usesSymbol(s string) bool {
 }
 
 func (v *verifier) varSort(m *MachineDecl, f string) string {
-	if f == waitField {
+	switch f {
+	case waitField:
 		return sym("W", m.Name)
+	case coolField, heatField:
+		return v.s.of(tyBool, m.Pos)
 	}
 	if vs := m.varDecl(f); vs != nil {
 		return v.s.of(v.s.ty(vs.Type), vs.Pos)
@@ -1093,7 +1153,10 @@ func (v *verifier) obligeAll(q *query, g *globals, invs []*Invariant, at Pos) {
 		if pos == (Pos{}) {
 			pos = inv.Pos
 		}
-		q.oblige(v.holds(q, g, inv.Body), "invariant "+inv.Name, pos, inv)
+		for _, c := range inv.claims() {
+			q.oblige(v.holds(q, g, c.e), c.what, pos, inv)
+			q.obs[len(q.obs)-1].hint = c.hint
+		}
 	}
 }
 
@@ -1208,6 +1271,7 @@ func (v *verifier) withinBudget(enc func(*verifier) *query) (q *query, w *verifi
 // conditions holding.
 func (v *verifier) initial(c vcmd) *query {
 	q := &query{name: c.name + " initial"}
+	_, q.measures = measures(c.goals)
 	g := v.fresh(q)
 	ms := v.s.machines()
 	r, l := boundVar("r"), boundVar("l")
@@ -1284,12 +1348,19 @@ func (v *verifier) step(c vcmd, h handler, kept []*Invariant, split bool) *query
 		name = h.wait.String()
 	}
 	q := &query{name: c.name + " " + name + " " + h.ev}
+	_, q.measures = measures(c.goals)
 	pre := v.before(q, c.premises, c.goals)
 	l := q.fresh(sortLabel, "label")
 	q.assume(h.guard(pre, l, nil))
 	this := q.define(sortM, "this", targetOf(l))
 	q.assume(v.firstTaken(q, pre, h, l, this))
-	v.after(q, c, v.take(q, pre, h, l, this, kept, split))
+	t := v.take(q, pre, h, l, this, kept, split)
+	v.after(q, c, t)
+	if t.post != nil {
+		for _, inv := range q.measures {
+			v.cools(q, inv, pre, &h, l, t)
+		}
+	}
 	return q
 }
 
@@ -1340,6 +1411,7 @@ type took struct {
 func (v *verifier) take(q *query, pre *globals, h handler, l, this term, kept []*Invariant, split bool) took {
 	m, s, ev := h.m, h.s, h.ev
 	st := v.load(q, pre, m, this)
+	q.watch(st)
 	if ev != nullEvent {
 		st.g.recv = store(st.g.recv, l, smtTrue)
 	}
@@ -1505,6 +1577,10 @@ func (v *verifier) dropped(c vcmd, m *MachineDecl, goals []*Invariant) *query {
 	post := v.dropping(q, pre, m, l, r, v.s.receives(m))
 	v.assumeAll(q, post, c.premises, premiseAfter)
 	v.obligeAll(q, post, goals, m.Pos)
+	_, ms := measures(goals)
+	for _, inv := range ms {
+		v.cools(q, inv, pre, nil, l, took{post: post, at: m.Pos})
+	}
 	return q
 }
 
@@ -1549,7 +1625,7 @@ func (r *VerifyResult) dropHints() {
 		}
 		for _, cmd := range r.Results {
 			for i := range cmd.Obligations {
-				if ob := &cmd.Obligations[i]; ob.What == c.What && ob.At == c.At {
+				if ob := &cmd.Obligations[i]; (ob.What == c.What || strings.HasPrefix(ob.What, c.What+": ")) && ob.At == c.At {
 					ob.Hint, ob.broken = "", true
 				}
 			}
@@ -2533,6 +2609,8 @@ func inspect1(e Expr, f func(Expr), inspect func(Expr)) {
 	case *StartedExpr:
 		inspect(e.X)
 	case *WaitingExpr:
+		inspect(e.X)
+	case *TakeableExpr:
 		inspect(e.X)
 	case *BeforeExpr:
 		inspect(e.X)

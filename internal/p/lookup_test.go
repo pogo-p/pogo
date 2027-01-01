@@ -47,6 +47,8 @@ spec Once observes eReq {
   start state Watching { on eReq do { held = true; } }
 }
 
+spec Served observes eReq { start hot state Owing { on eReq goto Paid; } cold state Paid { ignore eReq; } }
+measure soon for Served: (Once.held, server().n) by (ev: event) :: ev is eReq;
 invariant busy: forall (s: Server, c: Client) :: s is Busy ==> s.n >= 0 && !Once.held && (exists (s: Client) :: s == c);
 invariant asked: forall (e: eReq) :: inflight e ==> e.id == 1 && e.client is Start;
 Lemma both { invariant one: server() is Free; }
@@ -105,6 +107,11 @@ func TestLookup(t *testing.T) {
 		{"assert |>Once", "spec |>Once", "spec Once"},
 		{"{ Client, |>Server }", "machine |>Server", "machine Server"},
 		{"|>inflight e", "", "sent and not received"},
+		{"|>measure soon", "", "every step lowers the numbers"},
+		{"measure |>soon", "measure |>soon", "measure soon for Served: (Once.held, server().n) by (ev: event) :: ev is eReq;"},
+		{"for |>Served", "spec |>Served", "spec Served observes eReq"},
+		{"|>Once.held, server", "spec |>Once", "spec Once observes eReq"},
+		{":: |>ev is eReq;", "(|>ev: event)", "ev: event"},
 	} {
 		for _, broken := range []bool{false, true} {
 			src, pos := place(t, strings.Replace(lookupSrc, strings.Replace(c.at, "|>", "", 1), c.at, 1))
@@ -146,7 +153,7 @@ func TestLookupEverywhere(t *testing.T) {
 		for name, f := range a.files {
 			for i, tk := range f.toks {
 				if tk.kind != tIdent || keywords[tk.text] || builtins[tk.text] || tk.text == haltEvent || tk.text == loopOld ||
-					tk.text == loopVisited || tk.text == "started" || tk.text == "waiting" || tk.text == "for" || tk.text == "before" || tk.text == "condition" || tk.text == "init" {
+					tk.text == loopVisited || tk.text == "started" || tk.text == "waiting" || tk.text == "for" || tk.text == "before" || tk.text == "measure" || tk.text == "by" || tk.text == "condition" || tk.text == "init" {
 					continue
 				}
 				all++
@@ -198,15 +205,20 @@ func TestComplete(t *testing.T) {
 		{"s.n >= 0", "|>", "s c Once inflight forall server", "x last"},
 		{"s.n >= 0", "waiting |>", "s c", "x last"},
 		{"s.n >= 0", "waiting c for |>", "eReq eDone.", ""},
-		{"s.n >= 0", "s |>", "before targets", ""},
+		{"s.n >= 0", "s |>", "before targets", "by"},
+		{"soon for Served", "soon |>", "for", ""},
+		{"soon for Served", "soon for |>", "Served Once.", ""},
+		{"(Once.held, server().n)", "|>", "Once Served inflight exists server", "int seq"},
+		{"by (ev: event) :: ev is eReq", "|>", "by", ""},
+		{"by (ev: event) :: ev is eReq", "by (ev: event) :: |>", "ev server", ""},
 		{"s.n >= 0", "s before |>", "s c", "x last"},
 		{"!Once.held", "!Once.|>", "held.", ""},
 		{"e.id == 1", "e.|> == 1", "client id.", ""},
 		{"e.client is Start", "e.client is |>", "Start Free Busy Client", "x"},
 		{"main=Client", "main=|>", "Client Server.", ""},
 		{"Once in { Client, Server }", "Once in { Client, |> }", "Client Server Once", ""},
-		{"prove both", "prove |>", "both busy asked default.", ""},
-		{"enum Color", "|>\nenum Color", "machine event invariant spec", "send"},
+		{"prove both", "prove |>", "both busy asked soon default.", ""},
+		{"enum Color", "|>\nenum Color", "machine event invariant measure spec", "send"},
 		{"// from a client", "// from |>", ".", ""},
 	} {
 		if !strings.Contains(lookupSrc, c.old) {
@@ -250,7 +262,8 @@ func TestOutline(t *testing.T) {
 	walk(a.Outline("a.p"), "")
 	want := []string{"tReq", "Color", "Color/RED", "Color/BLUE", "eReq", "eDone", "server", "Server", "Server/last", "Server/n",
 		"Server/Free", "Server/Free/entry", "Server/Free/on eReq", "Server/Busy", "Server/twice", "Client", "Client/Start",
-		"Client/Start/entry", "Once", "Once/held", "Once/Watching", "Once/Watching/on eReq", "busy", "asked", "both", "both/one",
+		"Client/Start/entry", "Once", "Once/held", "Once/Watching", "Once/Watching/on eReq",
+		"Served", "Served/Owing", "Served/Paid", "soon", "busy", "asked", "both", "both/one",
 		"Proof", "t"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)

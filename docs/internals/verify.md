@@ -42,6 +42,7 @@ invariants, and `requires`/`ensures` on foreign functions. It adds:
 - `waiting m`: m is in a `receive`; `waiting m for eX`: in one with a case for eX.
 - `e before f`, `e before m`: message e is on its way, and was sent before f, on its way too, or before all that machine m sends from now
   on ([order of messages](#order-of-messages)).
+- `measure name for S: (numbers) by (e: event) :: picks;`: spec S leaves its hot states ([measures](#measures)).
 - In a `foreach`'s invariants, `visited`, the elements (a map's keys) its iterations have done, the whole collection
   once it ends, and `old(x)`, x as the loop began (where no variable or function has those names).
 - `m in s` with m a `machine` and s a set (or map) of one machine kind, which P rejects, to say its members are that
@@ -129,8 +130,8 @@ What each step of [how it works](../how-verify-works.md#from-p-to-a-question) do
    traces the unrolling gives up on, and steps that fail (an assertion, an unhandled event, a runtime error), loops
    and recursion run exactly. Where nothing in the program tells machines of a kind apart and a probe of the first
    states finds it pays, it keeps one state per renaming of them. It also looks for a state with no step left and a spec in a
-   [hot state](../differences/verify-hot-states.md): no proof settles that, so where a spec has one the search goes on to its limits after
-   everything is proved. For a step that broke
+   [hot state](../differences/verify-hot-states.md): only a [measure](#measures) settles that, so where a spec has one and no measure is
+   proved of it, the search goes on to its limits after everything else is. For a step that broke
    an invariant without a trace, a state with up to `verify.messages` labels sent where the proof's invariants hold shows why
    the induction fails; when that state has null in a machine's set, seq or map keys, a hint names the variable and
    the invariant ruling it out (`!(default(T) in c.s)`). Where the init conditions leave no world an initial state, the search fails ("checked
@@ -214,6 +215,10 @@ them for any program: pure functions without a body stand for its code. They are
 | [order.p](../../testdata/pogo/reductions/order.p) | Order of messages | Steps taken whole are those of a run of P, which may go on with another machine at each send, exactly where the steps and messages have times by which each step takes what the inbox has first |
 | [before.p](../../testdata/pogo/reductions/before.p) | Order of messages, in a proof | No run of P has a machine take a message, or the null event, while one that it wouldn't pass over waits, and was sent before that, or before all that the machine sends next |
 
+[measure.p](../../testdata/pogo/reductions/measure.p) is about no row, but about what a proved [measure](#measures) means: from any state
+after the last change of its numbers, each step of the machine that a message fits brings that message nearer to being taken, and no other
+step puts it back.
+
 The other rows have no such rule: they order or store work, ask a question once, or leave out assumptions, which only makes a
 proof harder.
 
@@ -231,7 +236,9 @@ the Go code does what the P says. The P leaves out:
   several handlers mixed: each machine's own sends and takes say it. `TestRandomBefore` compares it with runs of random programs;
 - halting, in `apart.p` and `forget.p`: the inbox of a machine that halted differs between the two orders, and no code reads it;
 - how pogo works out what no iteration of a loop changes, in `loop.p`;
-- cycles: `first.p` is about rules that a state breaks, and nothing here is about liveness;
+- cycles: `first.p` is about rules that a state breaks, and only `measure.p` is about liveness;
+- that numbers can't go down for ever, in `measure.p`. `TestMeasureRule` looks for a run that stays hot, though a measure of it keeps the
+  rule, in random programs small enough to know every run of, and `TestRandomMeasures` compares verify's verdicts with the rule there;
 - the reductions together: each is proved alone.
 
 ### What each saves
@@ -350,6 +357,35 @@ With no fact missing, a true obligation can still time out:
   ([ReachabilityTest.p](https://github.com/pogo-p/pogo-testcases/blob/main/tlaplus/specifications/MisraReachability/ReachabilityTest.p)).
 - **Elements of a `seq[Node]`** may need an invariant that each `is Node`: a `forall (n: Node)` skips null, and
   `!= default(Node)` can be too little.
+
+## Measures
+
+A [measure](../differences/verify-measure.md) is an invariant with more to prove of each step. Each is a command of its own, with the
+premises and the other goals of the `prove` that names it, so that what it asks doesn't slow their checks.
+
+As an invariant it says: while the spec is hot, a message that fits `by` is on its way and *can be taken*, and while it is *warm*, no number
+is below 0. Warm are the hot states, and those on a way from one to another that passes no cold state.
+
+- **Can be taken:** the state of the machine it goes to has a handler for it or ignores it, or the machine is in a `receive` with a case for
+  it. A `goto` on its way always can, as its machine takes it first, unless it is the start of a kind that a `new` makes: to a proof that
+  machine is there before the `new` runs, if it ever does. Nothing that goes to a kind that may halt counts.
+- Events that the program never sends are on their way in no run, so nothing is asked of them.
+
+The rest is asked of each step that begins and ends with the spec warm, and doesn't pass a cold state. The numbers before and after are
+compared from the first on, a bool as 0 or 1. Where none changes:
+
+- the message taken didn't fit;
+- each other one that could be taken before still can;
+- an entry didn't `goto` a state that entries alone lead back from, by the `goto`s in their code;
+- a step that passed a hot state, and didn't end in one, leaves a message that fits. `check` doesn't count such a state unless there is a
+  choice in it, so a measure asks for a little more there.
+
+And of every step, whatever the spec's state: it ends. A `while` that goes on after the iterations followed, a function that calls itself
+deeper than that, and a spec's entries that go round have to be shown not to happen, each with its own failure. A `foreach` always ends.
+
+A proved measure settles that its spec cools once all that its proof rests on is proved as well. The search then doesn't look for a run that
+ends in the spec's hot state, and the warning goes. While a measure is open, nothing is "model-checked": the explicit search looks at the
+states that a measure allows, not at its steps.
 
 ## Waiting, recursion and raised events
 

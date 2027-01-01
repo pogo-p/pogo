@@ -24,7 +24,7 @@ this way.
 - A proof holds for any number of machines, so a run may have no machine of some kind, and nobody to do the work. The hint then gives the
   `init-condition` that says there is always one, such as `init-condition exists (m: Server) :: m is Server;`.
 - Finding no such run proves nothing, and verify warns of that: a larger world may have one, and a run that never ends isn't looked at.
-  `pogo check -x` looks at both, for the machines of its `test`.
+  `pogo check -x` looks at both, for the machines of its `test`. A [`measure`](verify-measure.md) proves that there is none at all.
 - A `scenario` may end anywhere.
 
 **To stay compatible with P:** nothing to do. With `--set verify.explore=0` verify doesn't look at hot states, and warns.

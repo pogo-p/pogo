@@ -54,19 +54,25 @@ func (c *compiler) proof1(e Expr) valueOf {
 		body := c.cond(e.Body)
 		return truth(func(m *machine, fr *frame) bool { return m.quant(fr, e, body, 0) })
 	case *TestExpr:
+		if e.State != nil && e.StateOf.Spec { // its name has no value
+			return func(m *machine, _ *frame) Value { return BoolV(m.r.monitorOf(e.StateOf).state == e.State) }
+		}
 		x := c.expr(e.X)
-		switch {
-		case e.Event != "":
+		if e.Event != "" {
 			return func(m *machine, fr *frame) Value {
 				l, ok := x(m, fr).(labelV)
 				return BoolV(ok && l.msg.ev.name == e.Event)
 			}
-		case e.StateOf.Spec:
-			return func(m *machine, _ *frame) Value { return BoolV(m.r.monitorOf(e.StateOf).state == e.State) }
 		}
 		return func(m *machine, fr *frame) Value {
 			mv, ok := x(m, fr).(MachineV)
 			return BoolV(ok && mv.Name == e.StateOf.Name && m.r.machines[mv.ID-1].state == e.State)
+		}
+	case *TakeableExpr:
+		x := c.expr(e.X)
+		return func(m *machine, fr *frame) Value {
+			l, ok := x(m, fr).(labelV)
+			return BoolV(ok && l.flying && e.takes(m.r.machines[l.msg.to-1], l.msg.ev.name))
 		}
 	case *TargetsExpr:
 		x, target := c.expr(e.X), c.expr(e.Target)

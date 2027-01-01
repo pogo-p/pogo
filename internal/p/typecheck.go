@@ -1552,7 +1552,11 @@ func (c *checker) proofs() {
 		})
 	}
 	for _, inv := range pr.Invariants {
-		c.cond(inv.Body)
+		if inv.Measure != nil {
+			c.measure(inv)
+		} else {
+			c.cond(inv.Body)
+		}
 	}
 	for _, e := range pr.Inits {
 		c.cond(e)

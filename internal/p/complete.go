@@ -157,6 +157,9 @@ func (c *completer) complete() {
 	}
 	if t := f.toks[i-1]; prev == ")" || prev == "]" || t.kind == tInt || t.kind == tIdent && !beforeOperand[prev] {
 		c.words("in", "is", "as", "to", "targets", "before")
+		if f.text(f.begin(i)) == "measure" {
+			c.words("for", "by")
+		}
 		if prev != ")" { // which may end an if's condition
 			return
 		}
@@ -181,7 +184,7 @@ func (c *completer) dot(code bool) {
 }
 
 // proofWords begin what only a proof reads.
-var proofWords = wordSet("assert assume invariant axiom init pure requires ensures")
+var proofWords = wordSet("assert assume invariant measure axiom init pure requires ensures")
 
 // inProof says that the cursor is in what only a proof reads, a loop's invariant too.
 func (c *completer) inProof() bool {

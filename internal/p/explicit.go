@@ -697,8 +697,8 @@ func (x *explorer) merge(open *[]*Invariant, exps []*expansion) (out []Counterex
 			skip[u.inv] = true
 		}
 		for _, br := range e.broken {
-			c := Counterexample{What: "invariant " + br.inv.Name, At: br.inv.Pos, Machines: len(x.kinds), Replayed: true, Broken: true,
-				Explicit: true, Witness: br.witness}
+			c := Counterexample{What: br.inv.title(), At: br.inv.Pos, Machines: len(x.kinds), Replayed: true, Broken: true,
+				Explicit: true, Witness: br.witness, Hint: br.inv.Measure.broken()}
 			if x.trace(&c, bases[k]+br.k, nil) {
 				x.b.broken(br.inv)
 				out = append(out, c)

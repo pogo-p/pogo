@@ -77,7 +77,7 @@ invariant toServer: forall (e: event, m: machine) :: inflight e && e targets m &
 			}
 			warned := ""
 			for _, w := range res.Warnings {
-				if strings.Contains(w, "whether spec Served leaves its hot states") {
+				if strings.Contains(w, "no measure proves that spec Served leaves its hot states") {
 					warned = w
 				}
 			}

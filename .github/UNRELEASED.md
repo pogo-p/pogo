@@ -17,6 +17,8 @@ such as an install script, has none.
 - `pogo verify`: a run that ends with a spec in a `hot` state is a counterexample, such as `spec Served ends in hot state Waiting after 6
   steps: nothing is left to do`. A program whose invariants are all proved can now fail. Where no such run is found, the warning says how
   far verify looked.
+- `pogo verify`: `measure name for Spec: (numbers) by (e: event) :: picks;` proves that a spec leaves its `hot` states, in every run with any
+  number of machines: the numbers go down until it does. P's compiler doesn't know `measure`, so it goes in a file that only pogo reads.
 
 ## Bug fixes
 
@@ -33,6 +35,7 @@ such as an install script, has none.
 - `pogo verify`: a replayed counterexample takes the messages to a machine in the order that P delivers them, whoever sent them. One
   that didn't was shown, sometimes with the note `NOT IN P'S ORDER` (`Overtakes` in JSON); the search goes on for a run that breaks the
   rule instead.
+- `pogo verify`: a rule can ask what state a spec is in, as in `Served is Waiting`. It failed with `the verifier can't handle the name Served here`.
 
 ## Docs
 

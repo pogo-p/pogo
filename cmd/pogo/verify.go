@@ -185,7 +185,15 @@ func verifyReport(w io.Writer, format, settings string, r *p.VerifyResult, took 
 			mark = "FAIL"
 		}
 		fmt.Fprintf(w, "%s %s (%d obligations%s)\n", mark, pr.Name, len(pr.Obligations), cut)
+		broken := map[string]bool{}
 		for _, f := range fails {
+			if name, _, _ := strings.Cut(f.What, ": "); f.Verdict == p.Refuted && strings.HasPrefix(name, "measure ") { // once for all its parts
+				if !broken[name] {
+					broken[name] = true
+					fmt.Fprintf(w, "     %s (%s)\n", name, verdictWord(f))
+				}
+				continue
+			}
 			fmt.Fprintf(w, "     %s: %s: %s (%s)\n", f.At.String(), f.Step, f.What, verdictWord(f))
 			if f.Hint != "" {
 				fmt.Fprintf(w, "          hint: %s\n", f.Hint)
@@ -272,17 +280,21 @@ func searchReport(w io.Writer, r *p.VerifyResult) {
 		if c.Hint != "" {
 			fmt.Fprintf(w, "     hint: %s\n", c.Hint)
 		}
+		rule, _, _ := strings.Cut(c.What, " ")
+		if rule != "invariant" && rule != "measure" {
+			rule = ""
+		}
 		switch {
 		case c.Hot != "":
 			fmt.Fprintln(w, "     explored: the interpreter takes these steps, and no machine has another to take")
-		case c.Explicit && strings.HasPrefix(c.What, "invariant "):
-			fmt.Fprintln(w, "     explored: the interpreter takes these steps, and the invariant fails in the last state")
+		case c.Explicit && rule != "":
+			fmt.Fprintf(w, "     explored: the interpreter takes these steps, and the %s fails in the last state\n", rule)
 		case c.Explicit:
 			fmt.Fprintln(w, "     explored: the interpreter takes these steps, and the last one fails")
 		case c.Abstract:
 			fmt.Fprintln(w, "     a step ran a loop as its invariants say: the trace may not be reachable")
-		case c.Broken && strings.HasPrefix(c.What, "invariant "):
-			fmt.Fprintln(w, "     replayed: the interpreter runs these steps to the same states, and the invariant fails in the last")
+		case c.Broken && rule != "":
+			fmt.Fprintf(w, "     replayed: the interpreter runs these steps to the same states, and the %s fails in the last\n", rule)
 		case c.Broken:
 			fmt.Fprintln(w, "     replayed: the interpreter runs these steps to the same states, and the last one fails")
 		case c.Replayed && c.Unbroken != "":

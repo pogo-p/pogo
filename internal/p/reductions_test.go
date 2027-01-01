@@ -92,6 +92,13 @@ func TestVerifyReductions(t *testing.T) {
 			{"a message passed over that counts", "target(w) == who(t) && !passes(t, w) ==> w in taken", "target(w) == who(t) ==> w in taken"},
 			{"another machine's that counts", "w in prior && target(w) == who(t) &&", "w in prior &&"},
 		},
+		"measure.p": {
+			{"a message that fits, taken", "        assume i != at;", "        //"},
+			{"one that can't be taken any more", "axiom takes(after(), fits());", "//"},
+			{"messages taken in any order", "first(s, q) <= i && takes", "takes"},
+			{"a message put in front", "box += (sizeof(box), more())", "box += (0, more())"},
+			{"entries that go round", "axiom forall (s: tState, t: tState) :: leads(s, t) ==> left(t) < left(s);\n", ""},
+		},
 	} {
 		text, err := os.ReadFile(filepath.Join(testdataRoot, "pogo/reductions", file)) //nolint:gosec // the repo's own programs
 		if err != nil {

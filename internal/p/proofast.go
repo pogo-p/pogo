@@ -32,8 +32,9 @@ type PureDecl struct {
 
 type Invariant struct {
 	Pos
-	Name string
-	Body Expr
+	Name    string
+	Body    Expr
+	Measure *Measure // declared as a measure, which asks more of each step; typecheck makes its Body
 }
 
 // InvGroup is `Lemma name { invariant ... }` or `Theorem name { ... }`.

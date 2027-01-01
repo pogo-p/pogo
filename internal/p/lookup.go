@@ -138,8 +138,11 @@ func (f *file) spot(i int) *spot {
 		return &spot{member: []Kind{KindState}}
 	case "new":
 		return &spot{top: []Kind{KindMachine, KindInterface}}
-	case "for": // waiting m for eX
-		return &spot{top: []Kind{KindEvent}}
+	case "for":
+		if f.text(i-3) == "measure" {
+			return &spot{top: []Kind{KindSpec}}
+		}
+		return &spot{top: []Kind{KindEvent}} // waiting m for eX
 	case "entry", "exit", "do", "with":
 		return &spot{top: []Kind{KindFunction}, member: []Kind{KindFunction}}
 	case "=":
@@ -214,7 +217,7 @@ func (f *file) isType(i int) bool {
 				return false
 			}
 		}
-		return f.text(i-3) != "invariant" // a name's, before what it says
+		return f.text(i-3) != "invariant" && f.text(i-3) != "for" // a name's, before what it says, and a measure's numbers
 	case "as", "to":
 		return true
 	case "[":
@@ -500,6 +503,7 @@ var words = map[string]string{
 	"waiting":     "waiting m: m is in a receive; waiting m for eX: in one that takes eX",
 	"before":      "e before f: e is in flight, and was sent before f, in flight too; e before m: before all that m sends from now on",
 	"pure":        "pure: a function without side effects, for proofs and code; without a body, any function of that type",
+	"measure":     "measure n for S: (numbers) by (e: event) :: picks: every step lowers the numbers until spec S is in a cold state, or leaves a message that does",
 	"axiom":       "axiom: taken as true without a proof",
 	"prove":       "prove goals using premises except others: prove each goal for every step, taking the premises as true",
 	loopVisited:   "visited: what the foreach has gone through so far",

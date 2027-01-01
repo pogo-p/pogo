@@ -2257,7 +2257,7 @@ spec Ends observes eStart, eDone {
 }
 invariant trivial: forall (m: M) :: m is S;
 `
-	const warning = "whether spec Ends leaves its hot states: "
+	const warning = "no measure proves that spec Ends leaves its hot states: "
 	for _, c := range []struct {
 		old, with, strategy string
 		code                int
@@ -2283,6 +2283,54 @@ invariant trivial: forall (m: M) :: m is S;
 	write(t, f, src)
 	if out := pogo(t, 1, append(vset(), "-f", "json", f)...); !strings.Contains(out, `"ok":false`) || !strings.Contains(out, `"Hot":"Waiting"`) {
 		t.Errorf("json: %s", out)
+	}
+}
+
+// TestVerifyMeasure: verify proves that the worker of docs/differences/verify-measure.md finishes, with nothing left to warn of, and says
+// what is missing where it may not. check leaves the measure alone.
+func TestVerifyMeasure(t *testing.T) {
+	text, err := os.ReadFile("../../testdata/pogo/differences/measure.p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const open = "no measure proves that spec Finishes leaves its hot states"
+	for _, c := range []struct {
+		old, with string
+		code      int
+		want      []string
+	}{
+		{"", "", 0, []string{"ok   measure finishes (", "\nverified: "}},
+		{"left = left - 1;", "left = left - 1; measure = left;", 0, []string{"\nverified: "}},
+		{"{ send this, eStep; }\n", "if (left > 1) { send this, eStep; }\n", 1, []string{
+			"     measure finishes (refuted: a trace below breaks it, so its proof stopped)\nCOUNTEREXAMPLE ",
+			": measure finishes breaks after 3 steps (1 machine)\n     hint: Finishes is hot and no message that fits can be taken, or a number is below 0\n" +
+				"     explored: the interpreter takes these steps, and the measure fails in the last state\n",
+			": spec Finishes ends in hot state Waiting after 3 steps"}},
+		{"(worker().left)", "(0)", 1, []string{"Worker.On on eStep: measure finishes: taking a message that fits lowers a number (unknown: ",
+			"          hint: add a number that goes down there, such as whether one is on its way: exists (e: eStep) :: inflight e\n", open}},
+		{"start cold state", "start state", 1, []string{": measure finishes breaks after 0 steps (1 machine)\n     hint: Finishes is hot and no message that fits can be taken, " +
+			"or a number is below 0; Finishes counts as hot in Idle too, until it is in a cold state: declare cold where nothing is owed\n", open}},
+	} {
+		f := filepath.Join(t.TempDir(), "measure.p")
+		src := strings.Replace(string(text), c.old, c.with, 1)
+		if strings.Contains(c.with, "measure =") { // a name like any other
+			src = strings.Replace(src, "  var left: int;", "  var left: int; var measure: int;", 1)
+		}
+		write(t, f, src+"test done [main=Worker]: assert Finishes in { Worker };\n")
+		out := pogo(t, c.code, append(vset("timeout=3s", "machines=1"), f)...)
+		for _, w := range c.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: no %q in %s", c.with, w, out)
+			}
+		}
+		if c.code == 0 && strings.Contains(out, "warning") {
+			t.Errorf("%s: %s", c.with, out)
+		}
+		if code := strings.Contains(c.with, "left > 1"); !code {
+			pogo(t, 0, "check", "-x", f)
+		} else if out := pogo(t, 1, "check", "-x", f); !strings.Contains(out, "ended in hot state Waiting") {
+			t.Errorf("check: %s", out)
+		}
 	}
 }
 

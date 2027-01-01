@@ -633,7 +633,15 @@ func (rs *resolver) proofs() {
 		}
 	}
 	for _, inv := range pr.Invariants {
-		rs.tryExpr(inv.Body)
+		for _, e := range inv.reads() {
+			if ms := inv.Measure; ms != nil && e == Expr(ms.Spec) {
+				if m := rs.prog.MachineByID[ms.Spec.Name]; m == nil || !m.Spec {
+					rs.prog.note(errAt(ms.Spec.Pos, "%s is not a spec", ms.Spec.Name))
+					continue
+				}
+			}
+			rs.tryExpr(e)
+		}
 	}
 	for _, e := range slices.Concat(pr.Axioms, pr.Inits) {
 		rs.tryExpr(e)
@@ -672,7 +680,7 @@ func (rs *resolver) prove(c *ProveCmd) {
 		c.Goals = pr.Invariants
 	}
 	if c.AllUsing {
-		c.Premises = pr.Invariants
+		c.Premises, _ = measures(pr.Invariants)
 	}
 	ex := invs(c.Except)
 	c.Goals = slices.DeleteFunc(slices.Clone(c.Goals), func(i *Invariant) bool { return slices.Contains(ex, i) })

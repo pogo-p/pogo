@@ -63,6 +63,7 @@ none, read the first `NOT INDUCTIVE`. The `FAIL` and `unknown` lines above them 
 | `verified` | the rules hold, always, for any number of machines | nothing |
 | `COUNTEREXAMPLE` | steps from the start that break the rule | fix the design, or the rule |
 | `COUNTEREXAMPLE ... ends in hot state` | nothing can move any more, and what [must happen](#hot-state) didn't | find who should have moved. If a machine is missing in the run, add the `init-condition` of the hint |
+| `no measure proves that spec ... leaves its hot states` | no bug, but nothing says yet that it always happens in the end | write a [`measure`](differences/verify-measure.md), or look further with `pogo check` |
 | `NOT INDUCTIVE` | one step breaks the rule, from a state that may never happen | if it can't happen, [say why](invariants.md#give-the-proof-its-reasons) in a new invariant |
 | `unknown` | the solver couldn't decide, most often as a fact is missing | `pogo verify --dev --probe`, which suggests one |
 | `hint: proved when assuming ...` | this fact would complete the proof | add it, if it's true |

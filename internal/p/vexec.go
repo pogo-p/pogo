@@ -115,6 +115,8 @@ type query struct {
 	deepIn  string          // while such a run is encoded, why what it checks can fail
 	consts  constants       // what near looks up, made once the encoding is done
 	labels  []term          // a search's: all that may have been sent before the step; nil: any may have
+	// measures are those it proves of a step, or of the start
+	measures []*Invariant
 }
 
 // maxTerm and maxQuery bound an encoding: past them a term has been copied into itself, and verify stops with an
@@ -1084,6 +1086,7 @@ func (x *exec) moveOn(st *sstate, mv *move, pos Pos) *sstate {
 func (x *exec) gotoState(st *sstate, target *StateDecl, arg term, pos Pos) *sstate {
 	if x.self.Spec {
 		st.g.spec[x.self] = con("s", x.self.Name, target.Name)
+		enters(st.g.svars[x.self], target)
 		return x.specEnter(st, target, arg, pos)
 	}
 	x.gotos = append(x.gotos, x.label(st, x.this, gotoAct(x.self, target, arg)))
@@ -1098,6 +1101,7 @@ func (x *exec) specEnter(st *sstate, target *StateDecl, arg term, pos Pos) *ssta
 		return st
 	}
 	if x.entering[target] || x.enough(len(x.entering)) { // entries going round: the spec may end anyhow
+		x.endless(st, smtTrue, "the gotos of "+x.self.Name+"'s entries come to an end", pos)
 		out := st.clone(x.summarized(st.pc))
 		out.g.spec[x.self] = x.q.fresh(sym("S", x.self.Name), "state")
 		for _, v := range slices.Sorted(maps.Keys(out.g.svars[x.self])) {
@@ -1561,6 +1565,10 @@ func (x *exec) while(st *sstate, s *WhileStmt) (*sstate, []exit) {
 		_, done := cond(cur)
 		return u.finish(x.over(cur, done, s.Pos), nil)
 	}
+	if len(x.q.measures) > 0 {
+		more, _ := cond(cur.clone(cur.pc))
+		x.endless(cur, more, fmt.Sprintf("this loop is over after %s", plural(n, "iteration")), s.Pos)
+	}
 	return u.finish(x.loop(cur, s.Body, x.v.modified(s), nil, nil, s.Pos, true, noInvs, nil, nil, nil, cond))
 }
 
@@ -2014,6 +2022,9 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 	case *QuantExpr:
 		return x.quant(st, e)
 	case *TestExpr:
+		if e.State != nil && e.StateOf.Spec { // its name has no value
+			return eq(st.g.spec[e.StateOf], con("s", e.StateOf.Name, e.State.Name))
+		}
 		v := x.expr(st, e.X)
 		switch {
 		case e.Machine != nil:
@@ -2023,11 +2034,11 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 			return x.v.kindIs(v, e.Machine)
 		case e.Event != "":
 			return isEvent(v, e.Event)
-		case e.StateOf.Spec:
-			return eq(st.g.spec[e.StateOf], con("s", e.StateOf.Name, e.State.Name))
 		default:
 			return x.v.folded(and(x.v.kindIs(v, e.StateOf), eq(sel(st.statesAt(e.StateOf), v), con("s", e.StateOf.Name, e.State.Name))))
 		}
+	case *TakeableExpr:
+		return x.takeable(st, e)
 	case *TargetsExpr:
 		return eq(targetOf(x.expr(st, e.X)), x.expr(st, e.Target))
 	case *FlyingExpr:
@@ -2580,7 +2591,7 @@ func sizedColls(prog *Program) map[sizedColl]bool {
 	pf := prog.Proofs
 	exprs := slices.Concat(pf.Axioms, pf.Inits)
 	for _, inv := range pf.Invariants {
-		exprs = append(exprs, inv.Body)
+		exprs = append(exprs, inv.reads()...)
 	}
 	for _, d := range pf.Pures {
 		exprs = append(exprs, d.Body)
@@ -2883,6 +2894,7 @@ func (x *exec) summary(st *sstate, mod modified, pos Pos) (out, waits *sstate) {
 // recurse is a recursive call, as inlining it never ends: whatever it may change becomes arbitrary, its result too. What f
 // asserts first holds at this call, as at every other.
 func (x *exec) recurse(st *sstate, f *FunDecl, args []term, pos Pos, use *callUse) (*sstate, term) {
+	x.endless(st, smtTrue, cmp.Or(f.Name, "the handler")+" doesn't call itself deeper than the proof follows", pos)
 	in := x.called(st, f, args, pos)
 	for _, a := range leading(f) {
 		x.assert(in, a)

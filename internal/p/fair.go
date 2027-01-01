@@ -698,9 +698,9 @@ func (g *graph) route(a, b int32, in inside) ([]graphEdge, bool) {
 	return nil, false
 }
 
-// live says spec d has a hot state.
+// live says spec d has a hot state, which no run may end in.
 func (d *MachineDecl) live() bool {
-	return slices.ContainsFunc(d.States, func(s *StateDecl) bool { return s.Hot })
+	return !d.Scenario && slices.ContainsFunc(d.States, func(s *StateDecl) bool { return s.Hot })
 }
 
 // markLoops finds the states of specs that are hot or that a run may come back to after a hot one.

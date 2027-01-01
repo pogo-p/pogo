@@ -121,7 +121,8 @@ too, so a wrong one doesn't slip in. Most protocols need these:
 ## Tell the user
 
 What the proof rests on: each `init-condition` and `axiom`, and what the model leaves out. `int` has no upper limit in a proof. A proof says
-nothing about what must happen in the end: that is a `hot` state and `pogo check`.
+nothing about what must happen in the end: that is a `hot` state and `pogo check`. `pogo verify` only reports a run of a few machines that
+`ends in hot state`; if a machine is missing in that run, add the `init-condition` of its hint.
 
 More: [invariants](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/invariants.md),
 [helping the solver](https://raw.githubusercontent.com/pogo-p/pogo/main/docs/internals/verify.md).

@@ -3,6 +3,7 @@ package p_test
 import (
 	"flag"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -109,8 +110,15 @@ type ordRule struct {
 	broken bool
 }
 
-func (prog *ordProgram) source(rules []ordRule) string {
+// source is prog in P, with rules, and for each of hot a spec that is hot while the machines have taken just that.
+func (prog *ordProgram) source(rules []ordRule, hot ...[ordMachines]int) string {
 	var b strings.Builder
+	id := 0 // the machine being written
+	takes := func(what string, ev int) {
+		if fmt.Fprintf(&b, "%s { seen = seen * 8 + %d;", what, ev+1); hot != nil {
+			fmt.Fprintf(&b, " announce eTook, (m = %d, n = %d);", id, ev+1)
+		}
+	}
 	for ev := range ordEvents {
 		fmt.Fprintf(&b, "event e%d;\n", ev)
 	}
@@ -125,7 +133,7 @@ func (prog *ordProgram) source(rules []ordRule) string {
 			b.WriteString(" receive {")
 			for ev := range int8(ordEvents) {
 				if ss, ok := c.waits[ev]; ok {
-					fmt.Fprintf(&b, " case e%d: { seen = seen * 8 + %d;", ev, ev+1)
+					takes(fmt.Sprintf(" case e%d:", ev), int(ev))
 					out(ss)
 					b.WriteString(" }")
 				}
@@ -138,6 +146,7 @@ func (prog *ordProgram) source(rules []ordRule) string {
 		b.WriteString(" }\n")
 	}
 	for m, d := range prog {
+		id = m
 		fmt.Fprintf(&b, "pure to%d(): M%d;\naxiom to%d() != default(M%d);\naxiom forall (m: M%d) :: m == to%d();\nmachine M%d {\n  var seen: int;\n",
 			m, m, m, m, m, m, m)
 		for s, st := range d.states {
@@ -154,17 +163,38 @@ func (prog *ordProgram) source(rules []ordRule) string {
 				case p.Defer:
 					fmt.Fprintf(&b, "    defer e%d;\n", ev)
 				default:
-					fmt.Fprintf(&b, "    on e%d do { seen = seen * 8 + %d;", ev, ev+1)
+					takes(fmt.Sprintf("    on e%d do", ev), ev)
 					body(r.body)
 				}
 			}
 			if st.null != nil {
-				fmt.Fprintf(&b, "    on null do { seen = seen * 8 + %d;", ordNull+1)
+				takes("    on null do", ordNull)
 				body(*st.null)
 			}
 			b.WriteString("  }\n")
 		}
 		fmt.Fprintf(&b, "}\ninit-condition forall (m: M%d) :: m.seen == 0;\n", m)
+	}
+	if hot != nil {
+		b.WriteString("event eTook: (m: int, n: int);\n")
+	}
+	for i, took := range hot {
+		at, off := "  hot state At", "  start state Off"
+		if took == [ordMachines]int{} {
+			at, off = "  start hot state At", "  state Off"
+		}
+		const on = " { on eTook do (p: (m: int, n: int)) { add(p); "
+		fmt.Fprintf(&b, "spec H%d observes eTook {\n%s%sif (!here()) { goto Off; } } }\n%s%sif (here()) { goto At; } } }\n", i, at, on, off, on)
+		var add, here []string
+		for m, seen := range took {
+			fmt.Fprintf(&b, "  var a%d: int;\n", m)
+			add = append(add, fmt.Sprintf("if (p.m == %d) { a%d = a%d * 8 + p.n; }", m, m, m))
+			here = append(here, fmt.Sprintf("a%d == %d", m, seen))
+		}
+		fmt.Fprintf(&b, "  fun add(p: (m: int, n: int)) { %s }\n  fun here(): bool { return %s; }\n}\n", strings.Join(add, " "), strings.Join(here, " && "))
+		for m := range took {
+			fmt.Fprintf(&b, "init-condition H%d.a%d == 0;\n", i, m)
+		}
 	}
 	var proofs strings.Builder
 	for i, r := range rules {
@@ -230,28 +260,30 @@ func (prog *ordProgram) next(id int, m *ordMachine, inOrder bool, to func(at int
 	}
 }
 
-// reach is what the machines can have taken together between handlers, as rules name it, and the most steps of a run: with P's inboxes,
-// or inOrder false, each handler at once and any message next. It calls visit, if given, with each state between handlers. ok is false
-// past limit states.
-func (prog *ordProgram) reach(inOrder bool, limit int, visit func(*ordConfig)) (got map[[ordMachines]int]bool, steps int, ok bool) {
+// reach is what the machines can have taken together between handlers, as rules name it, each with whether a run ends with it, and the
+// most steps of a run: with P's inboxes, or inOrder false, each handler at once and any message next. It calls visit, if given, with
+// each state between handlers. ok is false past 20000 states.
+func (prog *ordProgram) reach(inOrder bool, visit func(*ordConfig)) (got map[[ordMachines]int]bool, steps int, ok bool) {
 	got = map[[ordMachines]int]bool{}
 	seen := map[string]bool{}
 	todo := []ordConfig{{traced: visit != nil}}
+	goesOn := false // the state being looked at
 	push := func(c ordConfig) {
+		goesOn = true
 		if k := fmt.Sprintf("%+v", c.key()); !seen[k] {
 			seen[k] = true
 			todo = append(todo, c)
 		}
 	}
 	for len(todo) > 0 {
-		if len(seen) > limit {
+		if len(seen) > 20000 {
 			return nil, 0, false
 		}
 		c := todo[len(todo)-1]
 		if c.over {
 			return nil, 0, false
 		}
-		todo = todo[:len(todo)-1]
+		todo, goesOn = todo[:len(todo)-1], false
 		var took [ordMachines]int
 		between, all := true, 0
 		for id, m := range c.ms {
@@ -260,7 +292,10 @@ func (prog *ordProgram) reach(inOrder bool, limit int, visit func(*ordConfig)) (
 			all += m.steps
 		}
 		if between {
-			if got[took], steps = true, max(steps, all); visit != nil {
+			if !got[took] {
+				got[took] = false // reached
+			}
+			if steps = max(steps, all); visit != nil {
 				visit(&c)
 			}
 		}
@@ -316,6 +351,9 @@ func (prog *ordProgram) reach(inOrder bool, limit int, visit func(*ordConfig)) (
 					run(st.on[ev].body)
 				})
 			}
+		}
+		if !goesOn {
+			got[took] = true
 		}
 	}
 	return got, steps, true
@@ -436,6 +474,68 @@ func TestRandomBefore(t *testing.T) {
 	ordersAgree(t, *randomOrders, true, ordSolved, p.VerifyOptions{}, beforeRules)
 }
 
+// TestRandomHotEnds: verify has a trace that ends in a spec's hot state just where a run with P's inboxes ends in it, be it that others
+// pass through it.
+func TestRandomHotEnds(t *testing.T) {
+	t.Parallel()
+	hot, ends, early := 0, 0, 0
+	t.Cleanup(func() {
+		t.Logf("%d hot states: runs end in %d of them, and only without P's order in %d", hot, ends, early)
+	})
+	for seed, left := *randomOrdersFrom, *randomOrders; left > 0; seed++ {
+		prog := newOrdProgram(seed, false)
+		got, _, ok := prog.reach(true, nil)
+		if !ok || len(got) < 4 {
+			continue
+		}
+		left--
+		unordered, _, _ := prog.reach(false, nil)
+		took := slices.SortedFunc(maps.Keys(got), func(a, b [ordMachines]int) int { return slices.Compare(a[:], b[:]) })
+		pick := rand.New(rand.NewPCG(seed, 13)) //nolint:gosec // a test's
+		pick.Shuffle(len(took), func(i, j int) { took[i], took[j] = took[j], took[i] })
+		slices.SortStableFunc(took, func(a, b [ordMachines]int) int { // first those that runs only pass through, by another order end in
+			of := func(k [ordMachines]int) int {
+				if !got[k] && unordered[k] {
+					return 0
+				}
+				return 1
+			}
+			return of(a) - of(b)
+		})
+		took = took[:min(len(took), 6)]
+		for end := range got {
+			if got[end] && !slices.Contains(took, end) && len(took) < 8 {
+				took = append(took, end)
+			}
+		}
+		hot += len(took)
+		for _, k := range took {
+			if got[k] {
+				ends++
+			} else if unordered[k] {
+				early++
+			}
+		}
+		src := prog.source([]ordRule{{"true", false}}, took...)
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			res, err := program(t, src).Verify(t.Context(), p.VerifyOptions{Strategy: p.StrategySearch, Workers: 2, Machines: ordMachines, Messages: 1,
+				Timeout: time.Second, SearchTimeout: 10 * time.Second, Depth: 1, Explore: 1 << 20, Unroll: 4})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, src)
+			}
+			for i, k := range took {
+				if found := slices.ContainsFunc(res.Counterexamples, func(c p.Counterexample) bool { return c.Hot == "At" && c.What == fmt.Sprintf("spec H%d", i) }); found != got[k] {
+					t.Errorf("a run ends in H%d's hot state: %v, a trace: %v; %+v\n%s", i, got[k], found, res.Search, src)
+				}
+			}
+			if len(res.Search.Unexplored) > 0 {
+				t.Errorf("not explored: %v", res.Search.Unexplored)
+			}
+		})
+	}
+}
+
 // some picks up to most of rules that a run breaks, and of those that none does.
 func some(seed uint64, rules []ordRule, most int) (out []ordRule) {
 	pick := rand.New(rand.NewPCG(seed, 12)) //nolint:gosec // a test's
@@ -456,22 +556,23 @@ func some(seed uint64, rules []ordRule, most int) (out []ordRule) {
 // tookRules are rules on what prog's machines took, and the most steps of a run; none where P's order makes no difference.
 func tookRules(t *testing.T, prog *ordProgram, seed uint64) ([]ordRule, int) {
 	t.Helper()
-	right, steps, ok := prog.reach(true, 20000, nil)
+	right, steps, ok := prog.reach(true, nil)
 	if !ok {
 		return nil, 0
 	}
-	all, _, ok := prog.reach(false, 20000, nil)
+	all, _, ok := prog.reach(false, nil)
 	if !ok || len(all) == len(right) {
 		return nil, 0
 	}
 	for r := range right {
-		if !all[r] {
+		if _, is := all[r]; !is {
 			t.Fatalf("seed %d: %v is reached in order, but not in any", seed, r)
 		}
 	}
 	var rules []ordRule
 	for r := range all {
-		rules = append(rules, ordRule{fmt.Sprintf("!(to0().seen == %d && to1().seen == %d && to2().seen == %d)", r[0], r[1], r[2]), right[r]})
+		_, broken := right[r]
+		rules = append(rules, ordRule{fmt.Sprintf("!(to0().seen == %d && to1().seen == %d && to2().seen == %d)", r[0], r[1], r[2]), broken})
 	}
 	return some(seed, rules, 4), steps
 }
@@ -511,7 +612,7 @@ func beforeRules(t *testing.T, prog *ordProgram, seed uint64) ([]ordRule, int) {
 		}
 		rules = append(rules, r)
 	}
-	_, steps, ok := prog.reach(true, 20000, func(c *ordConfig) {
+	_, steps, ok := prog.reach(true, func(c *ordConfig) {
 		for _, r := range rules {
 			if r.broken {
 				continue

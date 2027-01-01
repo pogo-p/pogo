@@ -128,7 +128,9 @@ What each step of [how it works](../how-verify-works.md#from-p-to-a-question) do
    the solver's initial ones (up to `verify.initial` of them), up to `verify.explore` states or `verify.search-memory` MB: deep
    traces the unrolling gives up on, and steps that fail (an assertion, an unhandled event, a runtime error), loops
    and recursion run exactly. Where nothing in the program tells machines of a kind apart and a probe of the first
-   states finds it pays, it keeps one state per renaming of them. For a step that broke
+   states finds it pays, it keeps one state per renaming of them. It also looks for a state with no step left and a spec in a
+   [hot state](../differences/verify-hot-states.md): no proof settles that, so where a spec has one the search goes on to its limits after
+   everything is proved. For a step that broke
    an invariant without a trace, a state with up to `verify.messages` labels sent where the proof's invariants hold shows why
    the induction fails; when that state has null in a machine's set, seq or map keys, a hint names the variable and
    the invariant ruling it out (`!(default(T) in c.s)`). Where the init conditions leave no world an initial state, the search fails ("checked

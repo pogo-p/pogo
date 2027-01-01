@@ -223,8 +223,10 @@ func (r *VerifyResult) Checked() int {
 	return n
 }
 
-// OK reports whether everything was proved, premises included.
-func (r *VerifyResult) OK() bool { return len(r.Failures()) == 0 && len(r.Unproven) == 0 }
+// OK reports whether everything was proved, premises included, and no run found ends in a spec's hot state.
+func (r *VerifyResult) OK() bool {
+	return len(r.Failures()) == 0 && len(r.Unproven) == 0 && len(r.Counterexamples) == 0
+}
 
 type vcmd struct {
 	name            string
@@ -378,6 +380,13 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 		}
 	}()
 	explicit := o.Machines > 0 && o.Explore > 0
+	live := slices.DeleteFunc(v.s.specs(), func(sp *MachineDecl) bool { return !sp.live() })
+	ends := explicit && len(live) > 0 // no proof settles how runs end: the explicit search looks, whatever is proved
+	if ends {
+		for _, sp := range live {
+			b.hunt(endsHot(sp))
+		}
+	}
 	if explicit && o.Strategy != StrategyProofFirst {
 		solvers := 0
 		if o.Strategy == StrategyRace {
@@ -488,12 +497,6 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 			}
 		}
 		res.Warnings = append(res.Warnings, unchecked...)
-		for _, sp := range v.s.specs() {
-			if !sp.Scenario && sp.live() {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("%s: a proof doesn't say whether spec %s leaves its hot states: pogo check looks at that",
-					sp.Pos, sp.Name))
-			}
-		}
 		lowered := map[string]bool{}
 		for _, j := range jobs {
 			if j.unrollNote != "" && !lowered[j.step] {
@@ -514,18 +517,19 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 	}
 	search := searched(cmds, res.Results)
 	b.prove(invariants(cmds, func(i int) bool { return !unfinished(cmds[i], res.Results[i]) }), search)
-	if explicit && o.Strategy == StrategyProofFirst && !res.OK() {
+	proved := res.OK()
+	if explicit && o.Strategy == StrategyProofFirst && (!proved || ends) {
 		xp = v.startExplore(xctx, bin, all, o, 0, b)
 	}
 	var xs []explored
 	if xp != nil {
-		if res.OK() { // nothing left to trace: don't wait on a solver still looking
+		if proved && !ends { // nothing left to trace: don't wait on a solver still looking
 			stopExplore()
 		} else if xs, err = xp.wait(); err != nil {
 			return nil, err
 		}
 	}
-	if o.Machines > 0 && !res.OK() {
+	if o.Machines > 0 && (!proved || ends) {
 		if xp == nil {
 			if err := v.fitKeys(ctx, bin, o.SearchTimeout); err != nil {
 				return nil, err
@@ -535,11 +539,17 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 		if err != nil {
 			return nil, err
 		}
-		res.Exhausted = res.Search.Exhausted && len(res.Unproven) == 0 && !contradictory &&
+		res.Exhausted = !proved && res.Search.Exhausted && len(res.Unproven) == 0 && !contradictory &&
 			!slices.ContainsFunc(res.Counterexamples, func(c Counterexample) bool { return c.Induction == "" })
 		res.dropHints()
 	}
 	res.Stopped = b.stopped()
+	for _, sp := range live {
+		if !slices.ContainsFunc(res.Counterexamples, func(c Counterexample) bool { return c.Hot != "" && c.At == sp.Pos }) {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: a proof doesn't say whether spec %s leaves its hot states: %s", sp.Pos, sp.Name,
+				res.Search.ends(ends && !res.Stopped)))
+		}
+	}
 	if o.Probe && proving && !res.OK() && !res.Stopped {
 		if err := prog.probe(ctx, bin, o, res); err != nil { // ctx's budget bounds the probes' solvers too
 			return nil, err

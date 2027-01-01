@@ -254,10 +254,13 @@ func searchReport(w io.Writer, r *p.VerifyResult) {
 			return o.Induction == c.Induction && reflect.DeepEqual(o.Steps, c.Steps)
 		})
 		printed := first >= 0
-		if c.Induction != "" {
+		switch {
+		case c.Induction != "":
 			fmt.Fprintf(w, "NOT INDUCTIVE %s: %s breaks in %s from a state where the proof's invariants hold (%s)\n",
 				c.At.String(), c.What, c.Induction, c.World())
-		} else {
+		case c.Hot != "":
+			fmt.Fprintf(w, "COUNTEREXAMPLE %s: %s ends in hot state %s after %s: nothing is left to do (%s)\n", c.At.String(), c.What, c.Hot, c.After(), c.World())
+		default:
 			fmt.Fprintf(w, "COUNTEREXAMPLE %s: %s breaks after %s (%s)\n", c.At.String(), c.What, c.After(), c.World())
 		}
 		for _, wl := range c.Witness {
@@ -270,6 +273,8 @@ func searchReport(w io.Writer, r *p.VerifyResult) {
 			fmt.Fprintf(w, "     hint: %s\n", c.Hint)
 		}
 		switch {
+		case c.Hot != "":
+			fmt.Fprintln(w, "     explored: the interpreter takes these steps, and no machine has another to take")
 		case c.Explicit && strings.HasPrefix(c.What, "invariant "):
 			fmt.Fprintln(w, "     explored: the interpreter takes these steps, and the invariant fails in the last state")
 		case c.Explicit:

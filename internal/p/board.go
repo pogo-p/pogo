@@ -16,7 +16,7 @@ type board struct {
 }
 
 // failing is an obligation of no invariant (an assertion, a divisor, an unhandled event...): a step that fails
-// breaks it.
+// breaks it; or a spec, which a run that ends in one of its hot states breaks (endsHot).
 type failing struct {
 	at   Pos
 	what string
@@ -38,6 +38,12 @@ func (b board) add(g any) *settling {
 	return s
 }
 
+// hunt adds f, which the explicit search looks for until it is settled.
+func (b board) hunt(f failing) *settling {
+	b.open.Add(1)
+	return b.add(f)
+}
+
 // newBoard is the board of invs, and of the failures checks prove, each with its checks per proof command.
 func newBoard(invs []*Invariant, checks []check) board {
 	b := board{goals: map[any]*settling{}, open: &atomic.Int64{}}
@@ -51,9 +57,8 @@ func newBoard(invs []*Invariant, checks []check) board {
 		}
 		s := b.goals[f]
 		if s == nil {
-			s = b.add(f)
+			s = b.hunt(f)
 			s.pending = map[int]*atomic.Int64{}
-			b.open.Add(1)
 		}
 		for _, cmd := range c.in {
 			if s.pending[cmd] == nil {

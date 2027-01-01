@@ -29,8 +29,9 @@ import (
 // state where the proof's invariants hold to one where What fails: the invariants aren't inductive, though What may
 // hold in every reachable state.
 type Counterexample struct {
-	What      string // "invariant X", or an assertion in a handler
+	What      string // "invariant X", an assertion in a handler, or "spec X", which ends in a hot state
 	At        Pos
+	Hot       string   `json:",omitempty"` // that state: nothing is left to do after the steps
 	Induction string   `json:",omitempty"` // the step that breaks the induction, as in Obligation.Step
 	Machines  int      // machines in the world searched
 	Witness   []string `json:",omitempty"` // for an invariant forall (x...) :: P, the x where P fails
@@ -97,13 +98,26 @@ type Search struct {
 	SeqCap             int      `json:",omitempty"` // the trace search skipped runs where a seq outgrew this many elements
 }
 
+// worlds are those searched.
+func (s Search) worlds() string {
+	if s.Machines > 1 {
+		return fmt.Sprintf("worlds of 1 to %s", machines(s.Machines))
+	}
+	return "worlds of " + machines(1)
+}
+
+// ends says where no run that ends in a hot state was found, if the search looked for one, and what looks further.
+func (s Search) ends(looked bool) string {
+	if !looked {
+		return "pogo check looks at that"
+	}
+	return fmt.Sprintf("no run ends in one in the %d states explored in %s; pogo check looks further, and at runs that never end",
+		s.Explored, s.worlds())
+}
+
 // Covered says what an exhausted explicit search covered: the states, the worlds and the initial states.
 func (s Search) Covered() string {
-	worlds := "worlds of " + machines(1)
-	if s.Machines > 1 {
-		worlds = fmt.Sprintf("worlds of 1 to %s", machines(s.Machines))
-	}
-	out := fmt.Sprintf("all %d states reachable in %s", s.Explored, worlds)
+	out := fmt.Sprintf("all %d states reachable in %s", s.Explored, s.worlds())
 	if s.Bounded {
 		out += fmt.Sprintf(" from initial states whose sets, maps and seqs hold up to %d elements", s.Keys)
 	}

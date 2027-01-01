@@ -2246,7 +2246,8 @@ invariant first: forall (y: eTwo) :: inflight y && !b().one ==> exists (x: eOne)
 	}
 }
 
-// TestVerifyHotState: verify says that it doesn't look at whether a spec leaves its hot state.
+// TestVerifyHotState: a run that ends in a spec's hot state fails verify, though all is proved. Without one, or without a search, verify
+// says what it doesn't know.
 func TestVerifyHotState(t *testing.T) {
 	const src = `event eStart; event eDone;
 machine M { start state S { entry { announce eStart; } ignore eStart, eDone; } }
@@ -2256,15 +2257,32 @@ spec Ends observes eStart, eDone {
 }
 invariant trivial: forall (m: M) :: m is S;
 `
+	const warning = "whether spec Ends leaves its hot states: "
 	for _, c := range []struct {
-		old, with string
-		warns     bool
-	}{{"hot state", "hot state", true}, {"hot state", "state", false}, {"spec Ends", "scenario Ends", false}} {
+		old, with, strategy string
+		code                int
+		want                string // "": no warning
+	}{
+		{"hot state", "hot state", "proof", 0, warning + "pogo check looks at that"},
+		{"hot state", "state", "proof", 0, ""},
+		{"spec Ends", "scenario Ends", "proof", 0, ""},
+		{"hot state", "hot state", "race", 1, "hot.p:3:6: spec Ends ends in hot state Waiting after 1 step: nothing is left to do (1 machine)\n" +
+			"     explored: the interpreter takes these steps, and no machine has another to take\n"},
+		{"announce eStart;", "announce eStart; announce eDone;", "race", 0, warning + "no run ends in one in the "},
+		{"hot state", "state", "race", 0, ""},
+		{"spec Ends", "scenario Ends", "race", 0, ""},
+	} {
 		f := filepath.Join(t.TempDir(), "hot.p")
 		write(t, f, strings.Replace(src, c.old, c.with, 1))
-		if out := pogo(t, 0, append(vset("strategy=proof"), f)...); strings.Contains(out, "whether spec Ends leaves its hot states") != c.warns {
-			t.Errorf("%s: %s", c.with, out)
+		out := pogo(t, c.code, append(vset("strategy="+c.strategy), f)...)
+		if c.want == "" && strings.Contains(out, warning) || !strings.Contains(out, c.want) || strings.Contains(out, "\nverified: ") == (c.code == 1) {
+			t.Errorf("%s, %s: %s", c.with, c.strategy, out)
 		}
+	}
+	f := filepath.Join(t.TempDir(), "hot.p")
+	write(t, f, src)
+	if out := pogo(t, 1, append(vset(), "-f", "json", f)...); !strings.Contains(out, `"ok":false`) || !strings.Contains(out, `"Hot":"Waiting"`) {
+		t.Errorf("json: %s", out)
 	}
 }
 

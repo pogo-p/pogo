@@ -129,6 +129,7 @@ type explorer struct {
 	b         board           // what the race settled: those invariants leave the search
 	unchecked string          // why the world isn't covered: something the search can't evaluate or vary
 	failure   *failing        // the last step's, if it failed
+	live      []int           // the monitors whose hot states no run may end in
 	reported  map[string]bool // the failures found, by Counterexample.key
 	fp        fingerprinting
 	reads     map[*MachineDecl]*deadVars // what machines in a receive still read
@@ -456,8 +457,12 @@ func (x *explorer) start(s *smt.Solver, u *unrolling) (state *pins, skip bool, e
 		for _, m := range x.kinds {
 			w.r.create(m, Null)
 		}
-		for _, sp := range x.v.s.specs() {
+		w.live = w.live[:0]
+		for k, sp := range x.v.s.specs() {
 			w.r.monitor(sp)
+			if sp.live() {
+				w.live = append(w.live, k)
+			}
 		}
 		model := raw.model(p, x.kinds)
 		if why := model.load(w.r); why != "" {
@@ -675,10 +680,13 @@ func (x *explorer) merge(open *[]*Invariant, exps []*expansion) (out []Counterex
 	skip := map[*Invariant]bool{} // unevaluable
 	for k, e := range exps {      // after every worker's nodes are in: traces read them
 		for _, f := range e.failed {
-			c := Counterexample{What: f.what, At: f.at, Machines: len(x.kinds), Replayed: true, Broken: true, Explicit: true}
-			if !x.reported[c.key()] && x.trace(&c, f.from.i, &f.a) {
+			c := Counterexample{What: f.what, At: f.at, Hot: f.hot, Machines: len(x.kinds), Replayed: true, Broken: true, Explicit: true}
+			if !x.reported[c.key()] && x.trace(&c, f.from.i, f.a) {
 				x.reported[c.key()] = true
 				x.b.broken(f.failing)
+				if c.Hot != "" {
+					c.Hint = x.v.absent(x.kinds)
+				}
 				out = append(out, c)
 			}
 		}
@@ -734,11 +742,12 @@ type unevaluable struct {
 	why string
 }
 
-// failedStep is a step a from state from that failed.
+// failedStep is a step a from state from that failed; nil: no step is left there, with the spec in state hot.
 type failedStep struct {
 	from reached
-	a    action
+	a    *action
 	failing
+	hot string
 }
 
 // expand runs the workers over cur, each from the states it takes, the new ones put in next: what each found. Each of
@@ -792,7 +801,26 @@ func (x *explorer) expandPart(ctx context.Context, worker int, cur, next *level,
 			return e
 		}
 		from := reached{i, x.codec.state(&x.dec, enc, len(x.r.machines)+len(x.r.monitors))}
-		for _, a := range x.actions(from.st) {
+		fail := func(a *action, f failing, hot string) {
+			if !failed[f] {
+				failed[f] = true
+				st := x.codec.state(&xstate{}, enc, len(from.st.ms)) // from is scratch
+				e.failed = append(e.failed, failedStep{reached{from.i, st}, a, f, hot})
+				if x.b.quick() {
+					stop.Store(true)
+				}
+			}
+		}
+		acts := x.actions(from.st)
+		if len(x.live) > 0 && ended(from.st, acts) {
+			for _, k := range x.live {
+				if d, s := x.r.monitors[k].decl, from.st.ms[len(x.r.machines)+k].state; s.Hot {
+					fail(nil, endsHot(d), s.Name)
+				}
+			}
+			continue
+		}
+		for _, a := range acts {
 			var path []int // the choices taken, as indexes; bounds their counts
 			var bounds []int
 			var read []bool // whether some run with this path's prefix read the choice
@@ -820,14 +848,9 @@ func (x *explorer) expandPart(ctx context.Context, worker int, cur, next *level,
 				if why != "" {
 					return halt(why)
 				}
-				if f := x.failure; f != nil && !failed[*f] {
-					failed[*f] = true
-					st := x.codec.state(&xstate{}, enc, len(from.st.ms)) // from is scratch
-					e.failed = append(e.failed, failedStep{reached{from.i, st}, a, *f})
-					if x.b.quick() {
-						stop.Store(true)
-						return e
-					}
+				if f := x.failure; f != nil {
+					at := a
+					fail(&at, *f, "")
 				}
 				if moved && x.add(from.st) { // before the snapshot: a state seen isn't copied
 					e.nodes = append(e.nodes, node{parent: int32(from.i), id: int32(a.id), at: int32(a.at), pick: int32(len(e.picks)), picks: int32(n)}) //nolint:gosec // states, machines and picks fit
@@ -986,6 +1009,36 @@ func (x *explorer) actions(st *xstate) []action {
 		}
 	}
 	return out
+}
+
+// ended says that a run ends in st, of steps acts: its machines only defer what is left for them.
+func ended(st *xstate, acts []action) bool {
+	return !slices.ContainsFunc(acts, func(a action) bool {
+		if a.at < 0 {
+			return true
+		}
+		m := &st.ms[a.id-1]
+		t := m.state.On[st.flying[a.at].ev.name]
+		return m.wait.in() || t == nil || t.Kind != Defer
+	})
+}
+
+// endsHot is the failure of a run that ends with spec d in a hot state.
+func endsHot(d *MachineDecl) failing { return failing{d.Pos, "spec " + d.Name} }
+
+// absent says how to have a machine of each kind that isn't in kinds, in whose world a run ends early.
+func (v *verifier) absent(kinds []*MachineDecl) string {
+	var names, conds []string
+	for _, d := range v.s.machines() {
+		if !slices.Contains(kinds, d) {
+			names = append(names, "no "+d.Name)
+			conds = append(conds, fmt.Sprintf("init-condition exists (m: %s) :: m is %s;", d.Name, d.Name))
+		}
+	}
+	if names == nil {
+		return ""
+	}
+	return fmt.Sprintf("this run has %s; if there always is one, say %s", strings.Join(names, " and "), strings.Join(conds, " "))
 }
 
 func sameContent(a, b message) bool {

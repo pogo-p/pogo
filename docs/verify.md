@@ -21,7 +21,7 @@ It exits 1 when something isn't proved. Time limits and the rest are set in [`.p
 ## Reading the result
 
 - **`verified`**: every invariant is proved.
-- **`COUNTEREXAMPLE`**: an invariant can break, and the steps show how. Fix the program, or the invariant. If it says
+- **`COUNTEREXAMPLE`**: a rule can break, and the steps show how. Fix the program, or the rule. If it says
   `NOT REPLAYED`, pogo couldn't run those steps to confirm them, so check them by hand.
 - **`unknown`**: the solver couldn't decide. Most often the proof lacks a fact.
 
@@ -54,7 +54,8 @@ setting helps with what.
 - A proof takes the messages to a machine in any order, as P's verifier does, but a run delivers them in the order they were sent.
   So a rule that rests on that order stays unproved, until another rule says what was sent first, with
   [`before`](differences/verify-before.md). A counterexample from the start keeps the order, unless it says `NOT REPLAYED`.
-- A proof says nothing about what must happen in the end. For a spec's `hot` states, use `pogo check`.
+- A proof says nothing about what must happen in the end. Verify only looks for a run of a few machines that
+  [ends in a `hot` state](differences/verify-hot-states.md). `pogo check` looks further.
 - pogo is stricter than P: six of P's ten verification tutorials
   [don't verify as P ships them](differences/tutorial-verdicts.md).
 - pogo adds a few things to P's proof language, such as [`started`](differences/verify-started.md),

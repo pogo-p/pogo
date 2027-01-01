@@ -16,6 +16,7 @@ claim that doesn't hold), pogo doesn't follow it.
 | [`on null`](verify-null-event.md) | P's verifier leaves these handlers out |
 | [Unproven premises fail](verify-unproven-premises.md) | Using a lemma nothing proves fails the run |
 | [Proof constructs in proof contexts](verify-proof-contexts.md) | Quantifiers and the like can't appear in ordinary code |
+| [Hot states](verify-hot-states.md) | A run that ends with a spec in a `hot` state fails |
 | [Tests with another machine in place](verify-test-bindings.md) | A proof says nothing of a test with `Broken -> Server`: pogo warns |
 | [Tutorial verdicts](tutorial-verdicts.md) | Six of P's verification tutorials don't verify as shipped |
 | [Module-system regressions](module-system-regressions.md) | Three programs P labels correct have real bugs |

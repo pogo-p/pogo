@@ -14,6 +14,9 @@ such as an install script, has none.
 - `pogo verify`: `e before f` in a rule says that message `e` was sent before `f`, and `e before m` that it was sent before all that machine
   `m` sends from now on, by way of other machines too. A proof then knows that a machine takes what was sent first.
 - `pogo verify`: `--fail-fast` (`verify.fail-fast`) stops at the first counterexample, and says how much wasn't checked.
+- `pogo verify`: a run that ends with a spec in a `hot` state is a counterexample, such as `spec Served ends in hot state Waiting after 6
+  steps: nothing is left to do`. A program whose invariants are all proved can now fail. Where no such run is found, the warning says how
+  far verify looked.
 
 ## Bug fixes
 

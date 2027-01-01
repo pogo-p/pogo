@@ -120,7 +120,8 @@ What each step of [how it works](../how-verify-works.md#from-p-to-a-question) do
 7. **Search for a counterexample** to whatever wasn't proved. The explicit search (below) runs beside the proof,
    smallest world first: a trace stops the proof's checks of the invariant it breaks ("refuted"), and what the proof
    proves leaves the search; the unrolling then runs only for invariants still open, in worlds the explicit search
-   didn't cover. In worlds of 1 to `verify.machines` machines, each
+   didn't cover. With `verify.fail-fast` the first trace from an initial state that the interpreter confirms settles every invariant
+   ("stopped"), so the proof and both searches end there; what loops keep (step 5) is settled before the searches begin. In worlds of 1 to `verify.machines` machines, each
    machine's kind fixed, quantifiers over machines expand to finite conjunctions and loops over machines run per
    machine. The program is unrolled from its initial states up to `verify.depth` steps, and the solver's model is a trace,
    as TLC gives. An explicit search also runs the program in the interpreter, breadth first over concrete states from

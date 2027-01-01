@@ -63,7 +63,7 @@ func TestReplayCatchesBadEncoding(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	found, _, err := u.run(t.Context(), bin, u.v.prelude(kinds), 20*time.Second, "")
+	found, _, err := u.run(t.Context(), bin, u.v.prelude(kinds), 20*time.Second, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestReplayCatchesBadInvariant(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	found, _, err := u.run(t.Context(), bin, u.v.prelude(kinds), 20*time.Second, "")
+	found, _, err := u.run(t.Context(), bin, u.v.prelude(kinds), 20*time.Second, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

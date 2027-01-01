@@ -2,6 +2,7 @@ package p
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -26,6 +27,35 @@ func TestBoard(t *testing.T) {
 	case got := <-stopped:
 		t.Errorf("stopped %s after unwatching", got)
 	default:
+	}
+}
+
+// TestBoardFailFast: a trace settles all goals left, and what has none, only where one is enough.
+func TestBoardFailFast(t *testing.T) {
+	a, c, d := &Invariant{Name: "a"}, &Invariant{Name: "c"}, &Invariant{Name: "d"}
+	f := failing{what: "assertion"}
+	for _, first := range []bool{false, true} {
+		b := newBoard([]*Invariant{a, c, d}, []check{{goal: f, in: []int{0}}})
+		if first {
+			b.failFast()
+		}
+		ctx, end := b.until(t.Context())
+		defer end()
+		b.prove([]*Invariant{d}, nil)
+		b.broken(a)
+		if b.stopped() || b.settled(c) || ctx.Err() != nil {
+			t.Errorf("%v: stopped before the trace is there", first)
+		}
+		if b.traced() != first || b.stopped() != first || b.settled(c) != first || b.settled(f) != first || b.hunting() == first {
+			t.Errorf("%v: stopped %v, settled c %v f %v, hunting %v", first, b.stopped(), b.settled(c), b.settled(f), b.hunting())
+		}
+		if !first {
+			continue
+		}
+		<-ctx.Done()
+		if got := []Verdict{b.moot(a), b.moot(c), b.moot(d), b.moot(f), b.moot(nil)}; !slices.Equal(got, []Verdict{Refuted, Stopped, skipped, Stopped, Stopped}) {
+			t.Errorf("verdicts %v", got)
+		}
 	}
 }
 

@@ -189,6 +189,7 @@ verify:
   proofs: [Safety]
   cores: true
   probe: true
+  fail-fast: true
   workers: 6
   timeout: 7s
   deterministic: true
@@ -217,7 +218,7 @@ output: {format: json}
 	check := Check{Schedules: 7, MaxSteps: 99, Seed: 3, Workers: 5, PCT: 4, Coverage: true, FailOnMaxSteps: true,
 		Timeout: 90 * time.Second, SearchMemory: &zero, Worlds: 2, PureInts: p.IntRange{Lo: -1, Hi: 4},
 		Tests: Tests{Enable: []string{"tc*"}, Disable: []string{"tcSlow"}, Settings: map[string]TestTuning{"tcBig": {Schedules: 11, MaxSteps: 12}}}}
-	verify := Verify{Strategy: p.StrategyProofFirst, Proofs: []string{"Safety"}, Cores: true, Probe: true, Workers: 6,
+	verify := Verify{Strategy: p.StrategyProofFirst, Proofs: []string{"Safety"}, Cores: true, Probe: true, FailFast: true, Workers: 6,
 		Timeout: 7 * time.Second, Deterministic: true, KeepTimeout: 1500 * time.Millisecond, SplitCases: 3, Unroll: 2, UnrollBudget: 64, Depth: 4,
 		Machines: 1, Messages: 2, SearchTimeout: time.Minute, Explore: 500, Initial: 9, SearchMemory: &search,
 		SolverMemory: &solver}

@@ -69,6 +69,8 @@ type VerifyOptions struct {
 	// Probe: prove the step of each unproved obligation again with one candidate fact assumed at a time, and name
 	// in its Hint the facts that prove it
 	Probe bool
+	// FailFast: stop at the first counterexample from the initial states that the interpreter confirms
+	FailFast bool
 }
 
 // Strategy is how `pogo verify` decides each invariant; a flag value.
@@ -112,6 +114,7 @@ const (
 	Contradictory Verdict = "contradictory" // the assumptions are refuted: everything checked under them is vacuous
 	Refuted       Verdict = "refuted"       // not checked, or stopped: a trace breaks the invariant
 	Unchecked     Verdict = "unchecked"     // not checked: StrategySearch proves nothing
+	Stopped       Verdict = "stopped"       // not checked to the end: a counterexample came first (FailFast)
 	skipped       Verdict = "skipped"       // a failure's check not run: another command proved the failure
 )
 
@@ -181,6 +184,7 @@ type VerifyResult struct {
 	// Exhausted: not proved, but what wasn't holds in every state the explicit search could reach (Search says
 	// which), as TLC checks a model: no trace breaks it, no premise goes unproved, no proof is contradictory
 	Exhausted bool
+	Stopped   bool   `json:",omitempty"` // at the first counterexample (FailFast): there may be others
 	Held      string `json:",omitempty"` // why solvers waited for SolverMemory, if they did
 	// Warnings are what may make the verdicts say less than they seem to: init conditions with no finite world or
 	// false at P's default values, a consistency check the solver rejected, a test where new makes another machine
@@ -362,6 +366,9 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 	// proof settles what the search still looks for.
 	all := invariants(cmds, func(int) bool { return true })
 	b := newBoard(all, checks)
+	if o.FailFast {
+		b.failFast()
+	}
 	var xp *exploring
 	xctx, stopExplore := context.WithCancel(ctx)
 	defer func() {
@@ -419,9 +426,11 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 					vd = Proved
 				}
 				got := Obligation{Proof: c.name, What: ob.what, At: ob.at, Step: j.step, Verdict: vd}
-				if vd != Proved && ob.deep != "" {
+				switch {
+				case vd == Proved || vd == Stopped:
+				case ob.deep != "":
 					got.Hint = ob.deep
-				} else if vd != Proved && ob.hint != nil {
+				case ob.hint != nil:
 					got.Hint = ob.hint()
 				}
 				_, capped := checks[refs[ji][oi]].splits()
@@ -470,10 +479,12 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 		res.Results = append(res.Results, pr)
 	}
 	if proving { // else the search checks premises as it does goals
-		res.Unproven = unproven(cmds, res.Results)
-		for _, c := range []<-chan string{finite, start} {
-			if w := <-c; w != "" {
-				res.Warnings = append(res.Warnings, w)
+		if !b.stopped() { // else a premise may only not be proved yet
+			res.Unproven = unproven(cmds, res.Results)
+			for _, c := range []<-chan string{finite, start} {
+				if w := <-c; w != "" {
+					res.Warnings = append(res.Warnings, w)
+				}
 			}
 		}
 		res.Warnings = append(res.Warnings, unchecked...)
@@ -490,7 +501,7 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 				res.Warnings = append(res.Warnings, j.step+": "+j.unrollNote)
 			}
 		}
-		if o.Cores {
+		if o.Cores && !b.stopped() {
 			var missing int
 			res.Unused, res.Vacuous, missing = cores(ctx, bin, prelude, cmds, jobs, func(ji, oi int) Verdict {
 				return verdicts[refs[ji][oi]]
@@ -528,7 +539,8 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 			!slices.ContainsFunc(res.Counterexamples, func(c Counterexample) bool { return c.Induction == "" })
 		res.dropHints()
 	}
-	if o.Probe && proving && !res.OK() {
+	res.Stopped = b.stopped()
+	if o.Probe && proving && !res.OK() && !res.Stopped {
 		if err := prog.probe(ctx, bin, o, res); err != nil { // ctx's budget bounds the probes' solvers too
 			return nil, err
 		}
@@ -552,7 +564,11 @@ func prove(ctx context.Context, bin string, prelude []string, checks []check, nc
 			again = append(again, i)
 		}
 	}
-	if len(again) > 0 {
+	if b.stopped() {
+		for _, i := range again {
+			verdicts[i] = Stopped
+		}
+	} else if len(again) > 0 {
 		rerun := make([]check, len(again))
 		for k, i := range again {
 			rerun[k] = checks[i]

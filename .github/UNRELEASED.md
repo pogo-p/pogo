@@ -13,6 +13,7 @@ such as an install script, has none.
   half the time.
 - `pogo verify`: `e before f` in a rule says that message `e` was sent before `f`, and `e before m` that it was sent before all that machine
   `m` sends from now on, by way of other machines too. A proof then knows that a machine takes what was sent first.
+- `pogo verify`: `--fail-fast` (`verify.fail-fast`) stops at the first counterexample, and says how much wasn't checked.
 
 ## Bug fixes
 

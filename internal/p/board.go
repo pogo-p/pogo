@@ -29,19 +29,20 @@ type settling struct {
 	pending map[int]*atomic.Int64 // for a failure, per proof command, its checks there not proved yet
 }
 
-var errRefuted, errProved = errors.New("refuted"), errors.New("proved")
+var errRefuted, errProved, errStopped = errors.New("refuted"), errors.New("proved"), errors.New("stopped")
+
+func (b board) add(g any) *settling {
+	ctx, end := context.WithCancelCause(context.Background())
+	s := &settling{ctx: ctx, end: end}
+	b.goals[g] = s
+	return s
+}
 
 // newBoard is the board of invs, and of the failures checks prove, each with its checks per proof command.
 func newBoard(invs []*Invariant, checks []check) board {
 	b := board{goals: map[any]*settling{}, open: &atomic.Int64{}}
-	add := func(g any) *settling {
-		ctx, end := context.WithCancelCause(context.Background())
-		s := &settling{ctx: ctx, end: end}
-		b.goals[g] = s
-		return s
-	}
 	for _, inv := range invs {
-		add(inv)
+		b.add(inv)
 	}
 	for _, c := range checks {
 		f, ok := c.goal.(failing)
@@ -50,7 +51,7 @@ func newBoard(invs []*Invariant, checks []check) board {
 		}
 		s := b.goals[f]
 		if s == nil {
-			s = add(f)
+			s = b.add(f)
 			s.pending = map[int]*atomic.Int64{}
 			b.open.Add(1)
 		}
@@ -64,6 +65,38 @@ func newBoard(invs []*Invariant, checks []check) board {
 	return b
 }
 
+// failFast has the first trace settle every goal, and nil, that of the checks without one.
+func (b board) failFast() { b.add(nil) }
+
+// quick says that one trace is enough.
+func (b board) quick() bool { return b.goals[nil] != nil }
+
+// traced says that a run breaks something, and whether that ends the search for more.
+func (b board) traced() bool {
+	if !b.quick() {
+		return false
+	}
+	for g := range b.goals {
+		b.settle(g, errStopped)
+	}
+	return true
+}
+
+// stopped says that a trace ended it all.
+func (b board) stopped() bool { return b.settled(nil) }
+
+// until is ctx until a trace ends it all.
+func (b board) until(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, end := context.WithCancel(ctx)
+	context.AfterFunc(b.ctx(nil), end)
+	return ctx, end
+}
+
+// beaten says that err, of a search until a trace ends it all, is that of its end, and not ctx's.
+func (b board) beaten(ctx context.Context, err error) bool {
+	return err != nil && b.stopped() && ctx.Err() == nil
+}
+
 // ctx ends when g is settled; never for a goal not on the board.
 func (b board) ctx(g any) context.Context {
 	if s, ok := b.goals[g]; ok {
@@ -75,14 +108,17 @@ func (b board) ctx(g any) context.Context {
 // refuted says a trace breaks g.
 func (b board) refuted(g any) bool { return errors.Is(context.Cause(b.ctx(g)), errRefuted) }
 
-// settled says g is refuted or proved: searching it is moot.
+// settled says g is refuted, proved or given up: searching it is moot.
 func (b board) settled(g any) bool { return b.ctx(g).Err() != nil }
 
-// moot is the verdict of a check of g, settled before it ran or finished: a trace refuted g, or another command
-// proved it.
+// moot is the verdict of a check of g, settled before it ran or finished: a trace refuted g, or of something else
+// ended it all, or another command proved it.
 func (b board) moot(g any) Verdict {
-	if b.refuted(g) {
+	switch cause := context.Cause(b.ctx(g)); {
+	case errors.Is(cause, errRefuted):
 		return Refuted
+	case errors.Is(cause, errStopped):
+		return Stopped
 	}
 	return skipped
 }

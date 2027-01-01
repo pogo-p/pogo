@@ -28,7 +28,8 @@ func verify(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	dev := fs.Bool("dev", false, "a development shortcut that finds what's missing fast: verify.timeout "+devTimeout.String()+
 		" and a small counterexample search, over the config file but not --set. Not a final verdict: an obligation that is "+
 		"true but slow shows as unknown, so run once without it when it's clean")
-	config.Bind(fs, "verify.", "cores", "probe")
+	fs.Bool("fail-fast", false, "stop at the first counterexample: what wasn't checked by then has no verdict, so run once without it at the end")
+	config.Bind(fs, "verify.", "cores", "probe", "fail-fast")
 	config.BindAs(fs, "verify.proofs", "proof") // --dump is a flag only (config.Verify)
 	if err := fs.Parse(args); err != nil {
 		return parseExit(fs, err, args, stderr)
@@ -105,7 +106,7 @@ func verifyOptions(cfg *config.Config) p.VerifyOptions {
 	o := p.VerifyOptions{Strategy: v.Strategy, Workers: cmp.Or(v.Workers, cfg.Check.Workers), Timeout: v.Timeout,
 		Deterministic: v.Deterministic, KeepTimeout: v.KeepTimeout, SplitCases: v.SplitCases, Proofs: v.Proofs, Depth: v.Depth, Machines: v.Machines, Messages: v.Messages, SearchTimeout: v.SearchTimeout,
 		Explore: v.Explore, ExploreTimeout: v.ExploreTimeout, Initial: v.Initial, Unroll: v.Unroll, UnrollBudget: v.UnrollBudget,
-		Cores: v.Cores, Probe: v.Probe}
+		Cores: v.Cores, Probe: v.Probe, FailFast: v.FailFast}
 	avail := sync.OnceValue(memory.Available)
 	o.SolverMemory = memory.Budget(v.SolverMemory, avail, 2)
 	if v.SearchMemory != nil || v.Explore > 0 && v.Machines > 0 && v.Strategy.Searches() {
@@ -140,7 +141,8 @@ func verifyReport(w io.Writer, format, settings string, r *p.VerifyResult, took 
 		}
 		out := struct {
 			OK        bool               `json:"ok"`
-			Exhausted bool               `json:"exhausted"` // not proved, but checked in every reachable state searched
+			Exhausted bool               `json:"exhausted"`         // not proved, but checked in every reachable state searched
+			Stopped   bool               `json:"stopped,omitempty"` // at the first counterexample: --fail-fast
 			Solver    string             `json:"solver"`
 			Proofs    []proof            `json:"proofs"`
 			Unproven  []string           `json:"unproven_premises"`
@@ -153,7 +155,7 @@ func verifyReport(w io.Writer, format, settings string, r *p.VerifyResult, took 
 			Lint      []loadWarning      `json:"lint,omitempty"`
 			Seconds   float64            `json:"seconds"`
 			Settings  string             `json:"settings"` // config.VerifyHash: runs compare when it matches
-		}{OK: r.OK(), Exhausted: r.Exhausted, Solver: r.Solver, Unproven: r.Unproven, Counter: r.Counterexamples, Search: r.Search, Held: r.Held, Warnings: r.Warnings, Unused: r.Unused, Vacuous: r.Vacuous, Lint: lints(ws), Seconds: took.Seconds(), Settings: settings}
+		}{OK: r.OK(), Exhausted: r.Exhausted, Stopped: r.Stopped, Solver: r.Solver, Unproven: r.Unproven, Counter: r.Counterexamples, Search: r.Search, Held: r.Held, Warnings: r.Warnings, Unused: r.Unused, Vacuous: r.Vacuous, Lint: lints(ws), Seconds: took.Seconds(), Settings: settings}
 		for _, pr := range r.Results {
 			j := proof{Name: pr.Name, Proved: pr.Proved, Checked: len(pr.Obligations), Failures: []failure{}}
 			for _, f := range pr.Failures() {
@@ -174,11 +176,15 @@ func verifyReport(w io.Writer, format, settings string, r *p.VerifyResult, took 
 			fmt.Fprintf(w, "--   %s (%d obligations, not checked: verify.strategy=search)\n", pr.Name, len(pr.Obligations))
 			continue
 		}
-		mark := "ok  "
+		mark, cut, left := "ok  ", "", len(fails)
+		fails = slices.DeleteFunc(fails, func(o p.Obligation) bool { return o.Verdict == p.Stopped })
+		if left -= len(fails); left > 0 {
+			mark, cut = "--  ", fmt.Sprintf(", %d not checked", left)
+		}
 		if len(fails) > 0 {
 			mark = "FAIL"
 		}
-		fmt.Fprintf(w, "%s %s (%d obligations)\n", mark, pr.Name, len(pr.Obligations))
+		fmt.Fprintf(w, "%s %s (%d obligations%s)\n", mark, pr.Name, len(pr.Obligations), cut)
 		for _, f := range fails {
 			fmt.Fprintf(w, "     %s: %s: %s (%s)\n", f.At.String(), f.Step, f.What, verdictWord(f))
 			if f.Hint != "" {
@@ -193,6 +199,9 @@ func verifyReport(w io.Writer, format, settings string, r *p.VerifyResult, took 
 		fmt.Fprintf(w, "FAIL premise %s is used but no proof proves it\n", n)
 	}
 	searchReport(w, r)
+	if r.Stopped {
+		fmt.Fprintln(w, "stopped at the first counterexample (--fail-fast): there may be others")
+	}
 	if r.Held != "" {
 		fmt.Fprintf(w, "note: %s (verify.solver-memory)\n", r.Held)
 	}

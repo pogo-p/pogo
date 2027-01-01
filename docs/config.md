@@ -72,6 +72,7 @@ Every key, with its default. Which one to change when: [tuning](tuning.md).
 | `proofs` | all | `Proof` blocks to check (`--proof`) |
 | `probe` | false | name the facts an unproved step lacks (`--probe`) |
 | `cores` | false | report premises a proof never used and steps that never run (`--cores`) |
+| `fail-fast` | false | stop at the first counterexample; what wasn't checked by then has no verdict (`--fail-fast`) |
 | `strategy` | race | `race`: prove and look for counterexamples together; `proof`: only prove; `proof-first`: prove, then look; `search`: only look |
 | `deterministic` | false | limit the proof by work instead of time, for the same result on any machine |
 | `solver-memory` | half of what's free | MB for all solvers together |

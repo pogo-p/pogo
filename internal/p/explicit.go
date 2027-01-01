@@ -314,13 +314,18 @@ func (v *verifier) explore(ctx context.Context, bin string, w world, invs []*Inv
 			c, runs, why := x.startSpecs()
 			if c != nil && !x.reported[c.key()] {
 				x.reported[c.key()] = true
-				out = append(out, *c)
+				if out = append(out, *c); b.traced() {
+					return x.result(w, out, "", false), nil
+				}
 			}
 			x.unchecked, skip = cmp.Or(x.unchecked, why), !runs
 		}
 		if !skip { // skipped: no P state, or none runs from it
 			found, stop := x.bfs(ctx, &open)
 			out = append(out, found...)
+			if b.stopped() {
+				return x.result(w, out, "", false), nil
+			}
 			again := func() (explored, error) {
 				closeAll()
 				res, err := v.explore(ctx, bin, w, open, bnd, b)
@@ -693,6 +698,9 @@ func (x *explorer) merge(open *[]*Invariant, exps []*expansion) (out []Counterex
 		}
 		why = cmp.Or(why, e.why)
 	}
+	if len(out) > 0 {
+		x.b.traced()
+	}
 	*open = slices.DeleteFunc(*open, func(inv *Invariant) bool { return skip[inv] || x.b.settled(inv) })
 	return out, bases, why
 }
@@ -816,6 +824,10 @@ func (x *explorer) expandPart(ctx context.Context, worker int, cur, next *level,
 					failed[*f] = true
 					st := x.codec.state(&xstate{}, enc, len(from.st.ms)) // from is scratch
 					e.failed = append(e.failed, failedStep{reached{from.i, st}, a, *f})
+					if x.b.quick() {
+						stop.Store(true)
+						return e
+					}
 				}
 				if moved && x.add(from.st) { // before the snapshot: a state seen isn't copied
 					e.nodes = append(e.nodes, node{parent: int32(from.i), id: int32(a.id), at: int32(a.at), pick: int32(len(e.picks)), picks: int32(n)}) //nolint:gosec // states, machines and picks fit
@@ -836,7 +848,8 @@ func (x *explorer) expandPart(ctx context.Context, worker int, cur, next *level,
 					if x.added++; x.bounds.memory > 0 && x.added%4096 == 1 && pastMemory(x.bounds.memory/3*2) { // the rest is the GC's
 						return halt(fmt.Sprintf("more than %d MB of states (verify.search-memory)%s", x.bounds.memory>>20, next.unwritten()))
 					}
-					if !x.violations(len(e.nodes)-1, open, claimed, e) && !x.b.hunting() { // nothing left to look for
+					left := x.violations(len(e.nodes)-1, open, claimed, e)
+					if !left && !x.b.hunting() || len(e.broken) > 0 && x.b.quick() { // nothing left to look for
 						stop.Store(true)
 						return e
 					}
@@ -1416,6 +1429,9 @@ func (v *verifier) startExplore(ctx context.Context, bin string, invs []*Invaria
 	}
 	go func() {
 		defer close(e.done)
+		all := ctx
+		ctx, end := b.until(all)
+		defer end()
 		var worlds []world
 		if e.err = func() (err error) {
 			defer catch(&err)
@@ -1452,7 +1468,9 @@ func (v *verifier) startExplore(ctx context.Context, bin string, invs []*Invaria
 				if bnd.explore > 0 {
 					bnd.until = time.Now().Add(bnd.explore)
 				}
-				out[i], err = v.explore(ctx, bin, w, invs, bnd, b)
+				if out[i], err = v.explore(ctx, bin, w, invs, bnd, b); b.beaten(all, err) {
+					out[i], err = explored{}, nil
+				}
 				return err
 			})
 		}

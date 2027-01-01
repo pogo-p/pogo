@@ -9,6 +9,7 @@ that is wrong can't be proved, and a proof takes longer. `pogo check` doesn't lo
 
 ```sh
 pogo verify --dev --probe .       # while you write: short time limits, and it names facts that are missing
+pogo verify --fail-fast .         # is there a bug? It stops at the first one; the rest is `not checked`
 pogo verify .                     # the verdict: only this one counts
 ```
 

@@ -88,6 +88,7 @@ type Verify struct {
 	Proofs         []string      `yaml:"proofs"`        // proof blocks to check; none: all
 	Cores          bool          `yaml:"cores"`         // report unused premises and steps that never run, from unsat cores
 	Probe          bool          `yaml:"probe"`         // name the facts that prove what was left unproved
+	FailFast       bool          `yaml:"fail-fast"`     // stop at the first counterexample
 	Workers        int           `yaml:"workers"`       // solver processes; 0: check.workers
 	Timeout        time.Duration `yaml:"timeout"`       // per obligation
 	Deterministic  bool          `yaml:"deterministic"` // limits in cvc5's resource units: verdicts don't depend on the machine

@@ -53,6 +53,9 @@ func (c Counterexample) After() string { return plural(len(c.Steps)-1, "step") }
 
 func (c Counterexample) key() string { return c.What + "@" + c.At.String() }
 
+// confirmed says that a run from an initial state breaks it.
+func (c Counterexample) confirmed() bool { return c.Broken && c.Induction == "" }
+
 func machines(n int) string { return plural(n, "machine") }
 
 // plural is n what, with an s unless n is 1.
@@ -947,7 +950,7 @@ func (w world) solve(ctx context.Context, bin string, o VerifyOptions) ([]Counte
 	if o.Dump != "" && w.u.kinds != nil {
 		dump = filepath.Join(o.Dump, "search-"+strings.ReplaceAll(kindNames(w.u.kinds), ", ", "-")+".smt2")
 	}
-	found, gaveUp, err := w.u.run(ctx, bin, w.prelude, o.SearchTimeout, dump)
+	found, gaveUp, err := w.u.run(ctx, bin, w.prelude, o.SearchTimeout, dump, o.FailFast && !w.u.induction)
 	if se, failed := solverFailed(ctx, err); failed {
 		if !w.u.plain { // cvc5 rejected a query with model-based instantiation: again without
 			w.u.plain = true
@@ -1058,6 +1061,9 @@ func (v *verifier) search(ctx context.Context, bin string, invs []*Invariant, st
 		}
 	}
 	open := slices.DeleteFunc(slices.Clone(invs), refutedIn(b)) // what no trace settled yet
+	if b.stopped() {
+		open, stuck, asserts = nil, nil, false
+	}
 	var tasks []func(ctx context.Context) (result, error)
 	inhabited := map[int]int{} // per machine count searched, its worlds not found empty
 	// the largest worlds take longest: started first, they don't finish last
@@ -1105,6 +1111,9 @@ func (v *verifier) search(ctx context.Context, bin string, invs []*Invariant, st
 			})
 		}
 	}
+	if o.FailFast { // the smallest worlds have the shortest traces
+		slices.Reverse(tasks)
+	}
 	for _, st := range byStep(stuck) {
 		if st.invs = slices.DeleteFunc(st.invs, refutedIn(b)); len(st.invs) == 0 {
 			continue
@@ -1151,9 +1160,17 @@ func (v *verifier) search(ctx context.Context, bin string, invs []*Invariant, st
 	results := make([]result, len(tasks))
 	eg, ctx := errgroup.WithContext(ctx)
 	eg.SetLimit(max(1, o.Workers))
+	hunt, end := b.until(ctx)
+	defer end()
 	for i, t := range tasks {
-		eg.Go(func() (err error) {
-			results[i], err = t(ctx)
+		eg.Go(func() error {
+			r, err := t(hunt)
+			if b.beaten(ctx, err) {
+				return nil
+			}
+			if results[i] = r; slices.ContainsFunc(r.found, Counterexample.confirmed) {
+				b.traced()
+			}
 			return err
 		})
 	}
@@ -1203,6 +1220,10 @@ func (v *verifier) search(ctx context.Context, bin string, invs []*Invariant, st
 				out = append(out, c)
 			}
 		}
+	}
+	if b.stopped() { // nothing was searched to its end
+		return out, Search{Depth: sr.Depth, Machines: sr.Machines, Messages: sr.Messages, Keys: sr.Keys, Bounded: sr.Bounded, Flat: sr.Flat,
+			Explored: sr.Explored}, nil
 	}
 	for i := range sr.Reached {
 		if inhabited[i+1] == 0 { // no steps searched, whatever the depth
@@ -1328,8 +1349,9 @@ func (v *verifier) inductive(n, k int, st stuckStep) *unrolling {
 }
 
 // run checks the unrolling depth by depth on one solver: at each depth, whether some target can break there. It
-// returns the depth where the solver gave up (-1: it never did). With dump set, it writes what it sent there.
-func (u *unrolling) run(ctx context.Context, bin string, prelude []string, timeout time.Duration, dump string) ([]Counterexample, int, error) {
+// returns the depth where the solver gave up (-1: it never did). With dump set, it writes what it sent there. With
+// first, a confirmed trace ends it.
+func (u *unrolling) run(ctx context.Context, bin string, prelude []string, timeout time.Duration, dump string, first bool) ([]Counterexample, int, error) {
 	s, err := smt.Start(ctx, bin)
 	if err != nil {
 		return nil, -1, err
@@ -1435,6 +1457,9 @@ func (u *unrolling) run(ctx context.Context, bin string, prelude []string, timeo
 			for _, c := range broken {
 				out = append(out, c)
 				found[c.key()] = true
+			}
+			if first && slices.ContainsFunc(broken, Counterexample.confirmed) {
+				return out, -1, nil
 			}
 		}
 	}

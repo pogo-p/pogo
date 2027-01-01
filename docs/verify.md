@@ -10,7 +10,11 @@ pogo verify                   # prove everything under the current directory
 pogo verify path/to/p         # one file or directory
 pogo verify --proof Safety    # only this Proof block
 pogo verify --dev --probe     # while writing a proof: quick, and suggests missing facts
+pogo verify --fail-fast       # stop at the first counterexample
 ```
+
+With `--fail-fast` the rest has no verdict (`not checked`), and which counterexample comes first can differ from run to run. Run once without
+it at the end.
 
 It exits 1 when something isn't proved. Time limits and the rest are set in [`.pogo.yml`](config.md).
 

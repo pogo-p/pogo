@@ -1466,6 +1466,46 @@ Proof P { prove l; }
 	}
 }
 
+// TestVerifyFailFast: --fail-fast, or its setting, ends verify at the first counterexample, though a step takes the solver all its time.
+// It says that it stopped and how much wasn't checked; a proof and its exit code stay as they are.
+func TestVerifyFailFast(t *testing.T) {
+	const src = `event eCube: (a: int, b: int, c: int); event eOne; event eTwo;
+machine A { start state S { on eCube do (p: (a: int, b: int, c: int)) {
+  assert p.a <= 0 || p.b <= 0 || p.c <= 0 || p.a * p.a * p.a + p.b * p.b * p.b != p.c * p.c * p.c; } } }
+machine B { var one: bool; start state S { entry { send this, eOne; send this, eTwo; } on eOne do { one = true; } on eTwo do { assert !one; } } }
+init-condition forall (x: B) :: !x.one;
+invariant toA: forall (e: event, m: machine) :: inflight e && e targets m && e is eCube ==> m is A;
+invariant toB: forall (e: event, m: machine) :: inflight e && e targets m && (e is eOne || e is eTwo) ==> m is B;
+`
+	const stopped = "stopped at the first counterexample (--fail-fast)"
+	f, right := filepath.Join(t.TempDir(), "cube.p"), filepath.Join(t.TempDir(), "right.p")
+	write(t, f, src)
+	write(t, right, "event eOne; machine A { start state S { entry { send this, eOne; } on eOne do { } } }\n"+
+		"invariant toA: forall (e: event, m: machine) :: inflight e && e targets m && e is eOne ==> m is A;\n")
+	slow := vset("timeout=5m")
+	start := time.Now()
+	for _, args := range [][]string{append(slow, "--fail-fast", f), append(slow, "--set", "verify.fail-fast=true", f)} {
+		out := pogo(t, 1, args...)
+		for _, want := range []string{"COUNTEREXAMPLE", "assertion breaks after 3 steps", " not checked)", stopped, "not verified"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("no %q: %s", want, out)
+			}
+		}
+		if strings.Contains(out, "A.S on eCube") {
+			t.Errorf("a verdict on what wasn't checked: %s", out)
+		}
+	}
+	if out := pogo(t, 1, append(slow, "--fail-fast", "-f", "json", f)...); !strings.Contains(out, `"stopped":true`) || !strings.Contains(out, `"verdict":"stopped"`) {
+		t.Errorf("json: %s", out)
+	}
+	if took := time.Since(start); took > 3*time.Minute {
+		t.Errorf("it took %v", took)
+	}
+	if out := pogo(t, 0, append(slow, "--fail-fast", right)...); strings.Contains(out, "stopped") {
+		t.Errorf("a proof stopped: %s", out)
+	}
+}
+
 // TestVerifySpecStarts: P runs each spec's start entry before any machine, so verify checks it, and the invariants after it, and
 // goes on from there, in the proof and in both searches.
 func TestVerifySpecStarts(t *testing.T) {

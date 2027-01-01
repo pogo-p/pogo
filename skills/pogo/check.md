@@ -3,7 +3,7 @@
 ```sh
 pogo check path/to/model          # each test in 1,000 random orders: quick, while you write
 pogo check -x path/to/model       # every order: the answer
-pogo check -x -t oneOrder .       # only the test of that name
+pogo check -x -t '^oneOrder$' .   # only the tests whose name matches
 pogo check --coverage .           # which states and handlers no test reached
 ```
 
@@ -15,6 +15,7 @@ It exits 1 on a bug. No P file yet? `pogo skill modeling`.
 |---|---|---|
 | `BUG` | this order of events breaks a rule | read the trace, below |
 | `proven: every schedule explored to its end` | no order of this test has a bug | break the model on purpose once: a bug must show up |
+| `oneOrder___shops_2__lost_true` | the test `oneOrder` with the parameters `shops = 2` and `lost = true` | |
 | `proven within limits` | the same, but the model says itself that it leaves cases out | tell the user which |
 | `1000 schedules, no bug` | none in the orders it tried | run it with `-x` |
 | `tested, not proven: ...` | the search was cut, for the reason it gives | see "It doesn't finish" |
@@ -32,9 +33,14 @@ overwrites it. pogo-out/ belongs in `.gitignore`.
 1. Check each step against the code. If the code can't do that, the model is wrong: correct it and run again. Don't report that bug.
 2. If it can, retell the steps in the code's terms, with its functions and lines. `Client(3)` is only a number: say "the first client".
 3. The trace doesn't show what `$` chose. If the next steps don't tell, add a `print "the answer is lost";` to the model: the trace has it.
-4. Propose the fix, put it in the model, and run `pogo check -x` again before you call it a fix.
+4. If you can, show it in the real code too, with a test that holds back one step: a fake service that answers late or not at all, a
+   callback that waits for a channel, in Go `testing/synctest`. Is there nothing to hold back, as between two locks? Run it many times, or
+   put a pause there in a copy.
+5. Propose the fix, put it in the model, and run `pogo check -x` again before you call it a fix. Keep the code as it is in the model too, as
+   a test of its own.
 
-`pogo check --seed <n> -t <test>` runs a random schedule again.
+`pogo check --seed <n> -t <test>` runs a random schedule again. The number of states differs a little from run to run: states that are the
+same but for two machines swapped count as one, and pogo doesn't notice each of them.
 
 ## It doesn't finish
 

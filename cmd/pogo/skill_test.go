@@ -48,6 +48,53 @@ machine Chat { start state S {} }
 		{"never lost", "if ($) { announce ePosted; }", "announce ePosted;", []string{"check", "-x"}, 0, "proven"},
 	})
 
+	const setup = `
+event eAsk: Request; event eAnswer;
+machine Db { start state S { on eAsk do (r: Request) { send r, eAnswer; } } }
+machine Request { start state S { entry (db: Db) { send db, eAsk, this; if (answerLost && $) { raise halt; } } on eAnswer do {} } }
+machine Main { start state S { entry { var i: int; var db: Db; db = new Db(); while (i < requests) { new Request(db); i = i + 1; } } } }
+`
+	runVariants(t, program(t, "modeling", 2)+setup, []variant{
+		{"a test for each combination", "", "", []string{"check", "-x"}, 0, "ok   withFix___requests_3__answerLost_true__fixed_true"},
+	})
+	pool := strings.Replace(program(t, "go", 0), "    on ePut do {", "    on eTake do { free = free - 1; }\n    on ePut do {", 1)
+	runVariants(t, "event eTake;\n"+pool, []variant{
+		{"a loop around Wait", "", "", []string{"check", "-x"}, 0, "proven: every schedule explored to its end"},
+		{"an if around Wait", "on eWoken do { send pool, eGet, this; }", "on eWoken do { send pool, eTake; goto Using; }",
+			[]string{"check", "-x"}, 1, "more connections in use than there are"},
+	})
+	runVariants(t, program(t, "go", 1)+`
+event eClaim: Request; event eClaimed: bool; event eGone: Request; event eHolds: bool; event eEnd;
+pure db(): Db; axiom db() is Db;
+machine Request { start state S { entry { send db(), eClaim, this; }
+  on eClaimed do (ok: bool) { if (ok) { announce eHolds, true; send this, eEnd; } }
+  on eEnd do { announce eHolds, false; send db(), eGone, this; } } }
+spec One observes eHolds { var n: int; start state S { on eHolds do (b: bool) { if (b) { n = n + 1; } assert n <= 1, "two owners"; if (!b) { n = n - 1; } } } }
+machine Main { start state S { entry { new Db(); new Request(); new Request(); } } }
+test dead [main=Main]: assert One in { Main, Db, Request };
+test param (slow in [true]) late [main=Main]: assert One in { Main, Db, Request };
+`, []variant{
+		{"a slow owner", "", "", []string{"check", "-x"}, 1, "two owners"},
+		{"dead owners only", "slow in [true]", "slow in [false]", []string{"check", "-x"}, 0, "proven"},
+	})
+	runVariants(t, program(t, "go", 2)+`
+event eStarts: (key: int, id: int); event eDone: (key: int, id: int);
+machine Main { start state S { entry { announce eStarts, (key = 7, id = 0); announce eDone, (key = 7, id = 0); announce eStarts, (key = 7, id = 1); } } }
+test t [main=Main]: assert InOrder in { Main };
+`, []variant{
+		{"in order", "", "", []string{"check", "-x"}, 0, "proven"},
+		{"not in order", "announce eDone, (key = 7, id = 0);", "", []string{"check", "-x"}, 1, "event 1 of key 7 isn't the next"},
+	})
+	runVariants(t, program(t, "go", 3)+`
+event eGetStarts: Get; event eGetReturns: (get: Get, value: int); event eInvalidateReturns: int;
+machine Get { start state S { entry { announce eGetStarts, this; announce eGetReturns, (get = this, value = 1); } } }
+machine Main { start state S { entry { announce eInvalidateReturns, 1; new Get(); } } }
+test t [main=Main]: assert NeverStale in { Main, Get };
+`, []variant{
+		{"the new value", "", "", []string{"check", "-x"}, 0, "proven"},
+		{"the old value", "value = 1)", "value = 0)", []string{"check", "-x"}, 1, "an old value"},
+	})
+
 	const rule = "invariant granted: "
 	lock := program(t, "verify", 0)
 	_, why, _ := strings.Cut(lock, "// why")
@@ -55,6 +102,14 @@ machine Chat { start state S {} }
 		{"proved", "", "", []string{"verify"}, 0, "verified"},
 		{"without a reason", why, "", []string{"verify", "--dev", "--set", "verify.machines=3"}, 1, "NOT INDUCTIVE"},
 		{"a wrong reason", rule + "forall", rule + "!forall", []string{"verify", "--dev"}, 1, "granted"},
+	})
+}
+
+// TestVerifySkillList: the proof about a list in the verify skill, which takes longer than the rest.
+func TestVerifySkillList(t *testing.T) {
+	runVariants(t, program(t, "verify", 1), []variant{
+		{"a list", "", "", []string{"verify"}, 0, "verified"},
+		{"takes the wrong one", "has -= (waiting[i]);", "has -= (i);", []string{"verify", "--dev", "--set", "verify.strategy=proof"}, 1, "noneLost"},
 	})
 }
 

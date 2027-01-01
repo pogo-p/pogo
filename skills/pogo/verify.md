@@ -40,6 +40,10 @@ machine Client {
   state Done {}
 }
 
+// for pogo check: server() is the Server that main makes
+machine TwoClients { start state Start { entry { new Server(); new Client(); new Client(); } } }
+test twoClients [main=TwoClients]: { TwoClients, Server, Client };
+
 // the rule
 invariant oneHolder: forall (a: Client, b: Client) :: a is Holding && b is Holding ==> a == b;
 
@@ -63,18 +67,29 @@ invariant askOrGrant: forall (e: eGrant, f: eAsk) :: inflight e && inflight f ==
 | `forall (c: Client) :: ...`, `exists (c: Client) :: ...` | for every one, for at least one |
 | `c is Holding`, `s.owner` | the state that c is in, a variable of machine s |
 | `inflight e`, `sent e`, `e targets c` | event e is on its way, was ever sent, goes to c |
+| `e is eGrant` | which event it is, for `e: event` |
+| `Limit.taken` | the variable `taken` of the spec `Limit` |
 | `waiting c`, `waiting c for eAnswer` | machine c is in a `receive`, in one with a case for that event |
 | `e before f`, `e before c` | event e is on its way, and was sent before f, on its way too, or before all that machine c sends from now on |
-| `forall (e: event) :: ...` | for every event of any kind, and for every `goto` whose `entry` still has to run |
+| `forall (e: event) :: ...` | for every event of any kind, and for every `goto` on its way into its state, also one without an `entry` |
 | `e.client` | a field of e's payload. Give the event named fields, one too: `event eAnswer: (n: int);` |
 | `pure server(): Server;` | a value that never changes, the same for all |
-| `init-condition ...` | what holds when a run starts, such as `forall (s: Server) :: s.owner == null` |
+| `init-condition ...` | what holds when a run starts, such as `forall (s: Server) :: s.owner == default(Client)` |
 | `axiom ...` | what always holds, of values that never change |
 
 - `init-condition` and `axiom` are **taken as true without proof**: never write what you only hope.
 - A proof needs no `test`. It is about any number of machines of each kind, all there from the start, each about to run the entry of its
   start state with any argument. A variable starts with any value unless an `init-condition` says otherwise. The start
   entry of each `spec` runs after that, before any machine, and the rules are checked after it.
+- Name what all machines share with a `pure` function, as `server()`. A machine that gets it with `new Client(server)` could have any server
+  in a proof.
+- In a rule about a list of such a machine, write `forall (q: Queue, i: int) :: ... q.waiting[i] ...`. `queue().waiting[i]` can stay unknown
+  in a handler with a loop.
+- `param fixed: bool;` for the code as it is and with the fix? The proof needs `axiom fixed;`, which breaks the test without the fix. Keep
+  the proof in a directory beside the model, not in it: `pogo check -x model`, and `pogo verify model proof`.
+- A rule about an event that is only announced, such as `forall (e: eTaken, f: eTaken) :: sent e && sent f ==> ...`, holds for any program.
+  Write an `assert` in a spec, or a rule about the spec's variables.
+- There is no `if` in an expression. For a `bool` write `(a ==> x) && (!a ==> y)`.
 - A rule can't add up or count over all machines. Keep the total in a variable of a `spec` that is told of each change.
 - pogo also proves that no `assert` fails, no event comes in a state that doesn't mention it, and no send goes to null.
 - For a larger proof, group the facts and say which ones each part needs: `Lemma messages { invariant ...; }`, `Theorem Safety { ... }`,
@@ -84,13 +99,15 @@ invariant askOrGrant: forall (e: eGrant, f: eAsk) :: inflight e && inflight f ==
 
 | pogo prints | Do |
 |---|---|
-| `verified` | done, if you ran it without `--dev` |
+| `verified` | if you ran it without `--dev`: break the model on purpose, and the proof must fail. Then it's done |
 | `COUNTEREXAMPLE` with `replayed` or `explored` | a real bug: tell it as a story, as for a trace of `pogo check` |
 | `COUNTEREXAMPLE` with `NOT REPLAYED` | go through the steps by hand first |
 | `NOT INDUCTIVE`, as a message is taken before one sent earlier | the rule rests on the order of messages: say it, as `forall (y: eTwo) :: inflight y && !b().one ==> exists (x: eOne) :: x targets b() && x before y`. If the order goes by way of other machines, say the same of each message between, and of each machine that has taken one, with `x before c` |
 | `NOT INDUCTIVE` | one step breaks the rule from the state under `before`. Say why that state can't happen, as a new invariant |
 | `unknown` with a `hint` | add the fact, if it is true |
-| `unknown`, and no `before` state for the rule | run it with `--set verify.machines=3`: pogo looks for one among 2 machines, and a server with two clients is 3 |
+| `unknown` at many places, or after a change to the model | `pogo check -x` first: it finds a real bug in less time |
+| `unknown` at `Client.Start entry` | the state handles the answer to what its `entry` sends. Send in the `entry` of one state and wait in the next |
+| `unknown`, and no `before` state for the rule, or a `hint` that doesn't fit | run it with `--set verify.machines=3`: pogo looks for one among 2 machines, and a server with two clients is 3 |
 | `Client never receives eGrant in Start` | say who gets which event, and in which state, as `granted` does |
 | `the target isn't null` | say that the variable is set, as the `axiom` does for `server()` |
 | `premise ... is used but no proof proves it` | prove that one first |
@@ -106,9 +123,53 @@ too, so a wrong one doesn't slip in. Most protocols need these:
 - **Can there be two of them?** `oneGrant`.
 - **Has the `entry` run yet?** After a `goto`, the machine is in the new state before its `entry` runs. Until then the `goto` is an event on
   its way to it: `inflight e && inflight f && e targets c && f targets c ==> e == f`, for `e: event, f: event`, says that a client that
-  still has to send its request has none on its way.
+  still has to send its request has none on its way. Leave out answers that may come late: `|| e is eAnswer || f is eAnswer`. A rule can't
+  name a `goto`: write which events e is not, as `!(e is eAsk)`, rather than `e is eAnswer`.
 - **Who gets which event?** The `m == server()` in `asking`.
-- **What does each loop keep true?** Its own `invariant`, between the `foreach (...)` and its `{`.
+- **What does each loop keep true?** Its own `invariant`, between the `foreach (...)` and its `{`. A `while` can't have one.
+  In it, `visited` is the elements done so far, and `old(x)` what x was before the loop. The proof doesn't know that the element of a loop
+  over a seq is `s[i]` for your counter i: use `s[i]`, after `i < sizeof(s)`.
+
+## A list
+
+After an append, pogo proves a rule with `exists (i: int)` over the list. After `r -= (i)` or `r += (0, x)` the others have moved, and it
+needs to be told where to. A loop that never runs does that, as pogo proves its invariants:
+
+```c
+event ePut: int;
+event eTake: int;
+
+fun without(s: seq[int], i: int): seq[int] {
+  var r: seq[int];
+  var never: set[int];
+  var x: int;
+  r = s;
+  r -= (i);
+  foreach (x in never)
+    invariant forall (j: int) :: 0 <= j && j < i ==> r[j] == s[j];
+    invariant forall (j: int) :: i < j && j < sizeof(s) ==> r[j - 1] == s[j];
+  { }
+  return r;
+}
+
+machine Queue {
+  var waiting: seq[int];
+  var has: set[int]; // only for the proof: what has to be in waiting
+  start state Open {
+    on ePut do (x: int) { waiting += (sizeof(waiting), x); has += (x); }
+    on eTake do (i: int) {
+      if (0 <= i && i < sizeof(waiting)) {
+        has -= (waiting[i]);
+        waiting = without(waiting, i);
+      }
+    }
+  }
+}
+
+init-condition forall (q: Queue) :: sizeof(q.waiting) == 0 && q.has == default(set[int]);
+invariant noneLost: forall (q: Queue, x: int) :: x in q.has ==>
+  (exists (i: int) :: 0 <= i && i < sizeof(q.waiting) && q.waiting[i] == x);
+```
 
 ## What must happen in the end
 

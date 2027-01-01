@@ -19,6 +19,8 @@ such as an install script, has none.
   far verify looked.
 - `pogo verify`: `measure name for Spec: (numbers) by (e: event) :: picks;` proves that a spec leaves its `hot` states, in every run with any
   number of machines: the numbers go down until it does. P's compiler doesn't know `measure`, so it goes in a file that only pogo reads.
+- `pogo skill`: `pogo skill go` says how Go's mutexes, `sync.Cond`, channels, ctx and calls look in P. `pogo skill modeling` has test
+  parameters and more of the syntax, `pogo skill verify` a program that both `check` and `verify` run.
 
 ## Bug fixes
 

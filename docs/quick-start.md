@@ -190,6 +190,7 @@ It sends the assistant to the others when it needs them. `pogo skill` lists them
 |---|---|
 | `pogo skill pogo` | which of these to use, and how to tell you the result |
 | `pogo skill modeling` | to write a small P model of code or of a design, with the rule that must hold |
+| `pogo skill go` | how Go's locks, channels and calls look in P |
 | `pogo skill check` | to run the model, read the trace of a bug, and get a search to finish |
 | `pogo skill verify` | (experimental) to prove a rule for any number of machines |
 | `pogo skill lint` | what to do about each warning of `pogo lint` |

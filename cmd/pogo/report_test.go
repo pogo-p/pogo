@@ -45,6 +45,44 @@ func TestLintHelp(t *testing.T) {
 	}
 }
 
+// TestCheckHelp: check's help, also by `pogo help check`, says what it takes and what -x is for.
+func TestCheckHelp(t *testing.T) {
+	for _, args := range [][]string{{"check", "-h"}, {"help", "check"}} {
+		var out, errs strings.Builder
+		if code := run(t.Context(), args, &out, &errs); code != 0 {
+			t.Errorf("%v: exit %d", args, code)
+		}
+		for _, want := range []string{"[.p files or directories]", "pogo check -x model", "check.timeout=30s", "Exits 0", "--tests"} {
+			if got := out.String() + errs.String(); !strings.Contains(got, want) {
+				t.Errorf("%v: no %q in:\n%s", args, want, got)
+			}
+		}
+	}
+	for _, args := range [][]string{{"help"}, {"help", "help"}, {"help", "--help"}} {
+		var out, errs strings.Builder
+		if code := run(t.Context(), args, &out, &errs); code != 0 || out.String() != usage {
+			t.Errorf("%v: exit %d:\n%s%s", args, code, out.String(), errs.String())
+		}
+	}
+}
+
+// TestCheckNoteRandom: only random schedules that find nothing end with the note about -x.
+func TestCheckNoteRandom(t *testing.T) {
+	const note = "pogo check -x tries every one"
+	t.Chdir(t.TempDir())
+	write(t, "ok.p", "machine M { start state S { entry { } } }\ntest one [main=M]: { M };\n", "bad.p", "machine M { start state S { entry { assert false; } } }\ntest one [main=M]: { M };\n")
+	for _, c := range []struct {
+		args string
+		want int
+	}{{"check ok.p", 1}, {"check -x ok.p", 0}, {"check bad.p", 0}, {"check -f json ok.p", 0}, {"check -l ok.p", 0}} {
+		var out, errs strings.Builder
+		run(t.Context(), strings.Fields(c.args), &out, &errs)
+		if strings.Count(out.String(), note) != c.want {
+			t.Errorf("%s: want the note %d times:\n%s%s", c.args, c.want, out.String(), errs.String())
+		}
+	}
+}
+
 // TestVerifyStopsBeatenWorlds: both of the shop's rules break in 2 machines, so the search doesn't finish those of 3;
 // a rule that never breaks keeps them going.
 func TestVerifyStopsBeatenWorlds(t *testing.T) {

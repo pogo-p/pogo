@@ -1341,7 +1341,7 @@ func TestCheckSkipsInvariants(t *testing.T) {
 		t.Errorf("json: %s", out)
 	}
 	write(t, src, program)
-	if out := pogo(t, 0, "check", src); strings.Contains(out, "note:") {
+	if out := pogo(t, 0, "check", src); strings.Contains(out, note) {
 		t.Errorf("without an invariant: %s", out)
 	}
 }

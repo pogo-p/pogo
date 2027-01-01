@@ -66,6 +66,7 @@ shop tries again, and the customer pays twice:
 ```text
 $ pogo check shop.p
 ok   oneOrder: 1000 schedules, no bug (1ms)
+note: random schedules can miss a bug: pogo check -x tries every one
 
 $ pogo check -x shop.p
 BUG  oneOrder: shop.p:8:7: assertion failed: customer charged twice

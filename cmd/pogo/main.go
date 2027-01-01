@@ -113,9 +113,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) (code int
 		return skillCmd(args[1:], stdout, stderr)
 	case "lsp":
 		return lspCmd(ctx, args[1:], os.Stdin, raw, stderr)
-	case "version":
+	case "version", "--version":
 		return versionCmd(ctx, args[1:], stdout, stderr)
 	case "help", "-h", "--help":
+		if len(args) > 1 && args[1] != "help" && !strings.HasPrefix(args[1], "-") {
+			return run(ctx, []string{args[1], "--help"}, raw, stderr)
+		}
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
@@ -148,6 +151,20 @@ func parseExit(fs *pflag.FlagSet, err error, args []string, stderr io.Writer) in
 	}
 	return exitUsage
 }
+
+const checkUsage = `usage: pogo check [flags] [.p files or directories]
+
+Runs each test of a P program, and looks for an order of events that breaks it. Without files it takes those of .pogo.yml, else those in the
+working directory and below.
+
+  pogo check model       1,000 random orders of each test, which can miss a bug
+  pogo check -x model    every order: finds the bug, or proves that there is none
+
+One machine more can take a search from a second to hours. To give up on a test after a while: -x --set check.timeout=30s.
+
+Exits 0 without a bug, 1 with one: it prints the steps to the first, and writes those of each to pogo-out/. 2 or 3: it couldn't run.
+From a bug to its fix: pogo skill check.
+`
 
 // flags is a command's flag set: GNU style, --name and its -x short form.
 func flags(cmd string, stderr io.Writer) *pflag.FlagSet {
@@ -191,12 +208,13 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		debug.SetGCPercent(400)
 	}
 	fs := flags("check", stderr)
+	fs.Usage = func() { fmt.Fprintf(stderr, "%s\nflags:\n%s", checkUsage, fs.FlagUsages()) }
 	config.Flags(fs, true)
 	tests := fs.StringP("tests", "t", "", "regexp: run only tests whose name matches")
 	list := fs.BoolP("list", "l", false, "list the tests and exit")
 	// Tuning (schedules, max-steps, workers, schedulers, bounds) is config only: docs/config.md.
 	fs.Uint64("seed", 0, "first schedule's seed: a bug's seed replays it")
-	fs.BoolP("exhaustive", "x", false, "explore every schedule up to check.max-steps instead of sampling")
+	fs.BoolP("exhaustive", "x", false, "try every order of events instead of random ones, up to check.max-steps")
 	fs.Bool("coverage", false, "report the states each machine entered and the handlers it ran")
 	config.Bind(fs, "check.", "seed", "exhaustive", "coverage")
 	if err := fs.Parse(args); err != nil {
@@ -297,12 +315,17 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "pogo: none of the program's tests is selected (%d); --list names them\n", all)
 		return exitUsage
 	}
-	if parts[0].Name != "" && cfg.Output.Format != formatJSON { // there each test's line says whether it is proven
+	if cfg.Output.Format == formatJSON { // each test's line has it all
+		return code
+	}
+	if parts[0].Name != "" {
 		fmt.Fprintf(stdout, "the whole process: %s\n", found.Verdict(parts))
 	}
-	ruled := func(pt model.Part) bool { return len(pt.Prog.Proofs.Invariants) > 0 }
-	if cfg.Output.Format != formatJSON && slices.ContainsFunc(parts, ruled) {
+	if slices.ContainsFunc(parts, func(pt model.Part) bool { return len(pt.Prog.Proofs.Invariants) > 0 }) {
 		fmt.Fprintln(stdout, "note: the program's invariants aren't checked here: pogo verify proves them")
+	}
+	if code == 0 && !cfg.Check.Exhaustive {
+		fmt.Fprintln(stdout, "note: random schedules can miss a bug: pogo check -x tries every one")
 	}
 	return code
 }

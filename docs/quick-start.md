@@ -67,6 +67,7 @@ What each part means:
 ```text
 $ pogo check shop.p
 ok   oneOrder: 1000 schedules, no bug (1ms)
+note: random schedules can miss a bug: pogo check -x tries every one
 ```
 
 A **schedule** is one such run. This program is small enough to try them all, with `-x`. It finds the bug, and

@@ -172,4 +172,3 @@ gen/small/waitgroups/bad_limit_zero	possible	-
 gen/small/waitgroups/ok_eg_limit	possible	-
 p/RegressionTests/Feature1SMLevelDecls/Correct/BugRepro	no bug at random	a real bug, though P's folder says Correct: about one random schedule in 29,000 finds it, and check -x does
 p/RegressionTests/Liveness/DynamicError/Liveness_1_WarmState	no bug at random	the spec alternates hot and warm, so it is never hot for half a schedule, as in P's own random search; check -x finds it
-verify/small/asserts/bad_with_invariant.p	solver's search: an unconfirmed trace to invariant waits	-

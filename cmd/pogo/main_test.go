@@ -856,6 +856,23 @@ func TestVerifyNoResult(t *testing.T) {
 	})
 }
 
+// TestVerifyInvariantPastAssert: the trace to a broken invariant is one that passes the asserts of its last step.
+func TestVerifyInvariantPastAssert(t *testing.T) {
+	runVariants(t, "machine M { var n: int; var i: int; start state S { entry { assert n > 0; i = 1; } } }\n"+
+		"init-condition forall (m: M) :: m.i == 0;\ninvariant kept: forall (m: M) :: m.i == 0;\nProof { prove kept; }\n", []variant{
+		{"solved", "", "", vset("strategy=search", "machines=1", "explore=0"), 1,
+			"invariant kept breaks after 1 step (1 machine)\n     where m = M(1)\n     replayed: the interpreter runs these steps to the same states, and the invariant fails"},
+	})
+}
+
+// TestVerifyOneTrace: two invariants that one step breaks share its trace.
+func TestVerifyOneTrace(t *testing.T) {
+	runVariants(t, "machine M { var i: int; start state S { entry { i = 1; } } }\ninit-condition forall (m: M) :: m.i == 0;\n"+
+		"invariant zero: forall (m: M) :: m.i == 0;\ninvariant even: forall (m: M) :: m.i != 1;\nProof { prove zero, even; }\n", []variant{
+		{"solved", "", "", vset("strategy=search", "machines=1", "explore=0"), 1, "the same steps as for "},
+	})
+}
+
 // TestVerifyExploreTimeout: a queue growing without end stops the explicit search at verify.explore-timeout, which
 // --set overrides, and the report says so.
 func TestVerifyExploreTimeout(t *testing.T) {

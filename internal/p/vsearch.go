@@ -335,19 +335,21 @@ func (v *verifier) unroll(kinds []*MachineDecl, depth int, invs []*Invariant) *u
 	}
 	for i := 0; ; i++ {
 		u.gs = append(u.gs, g)
+		goes := []term{ends} // the run comes to g: a failed assertion stops it, and so does an assume, maybe behind one
+		for _, a := range asserts {
+			goes = append(goes, not(a.viol))
+		}
+		past := u.q.define("Bool", "past", and(goes...))
 		broken := u.targetsAt(g, invs)
 		for j := range broken {
-			broken[j].viol = and(ends, broken[j].viol)
+			broken[j].viol = and(past, broken[j].viol)
 		}
 		u.targets = append(u.targets, append(broken, asserts...))
 		u.marks = append(u.marks, u.q.mark())
 		if i == depth {
 			return u
 		}
-		for _, a := range asserts { // a run that fails an assertion stops there, so deeper traces don't
-			u.q.assume(not(a.viol))
-		}
-		u.q.assume(ends) // only now: an assertion may fail in a step that an assume ends
+		u.q.assume(past)
 		g, asserts, ends = w.transition(u, g)
 	}
 }

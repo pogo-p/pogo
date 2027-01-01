@@ -70,6 +70,30 @@ func TestSolvedSeveralFail(t *testing.T) {
 	}
 }
 
+// TestSolvedInvariantPastAsserts: a trace to a broken invariant passes the assertions of its last step, as the run would stop there.
+func TestSolvedInvariantPastAsserts(t *testing.T) {
+	inv := func(rule, body string) string {
+		return "invariant kept: forall (m: M) :: " + rule + "\n" + stepping(body) + "Proof { prove kept; }\n"
+	}
+	for name, src := range map[string]string{
+		"one":                            inv("m.i == 0; // fails", "assert n > 0; // fails\ni = 1;"),
+		"several":                        inv("m.i == 0; // fails", "assert n > 0; // fails\nassert n > 5; // fails\ni = 1;"),
+		"before it":                      inv("m.i == 0; // fails", "i = 1;\nassert n > 0; // fails"),
+		"in a branch":                    inv("m.i == 0; // fails", "if (n < 3) {\nassert n > 0; // fails\n}\ni = 1;"),
+		"in a later step":                inv("m.i < 2; // fails", "send this, eNext;\n}\nfun next() {\nassert n > 0; // fails\ni = 2;"),
+		"before a loop":                  inv("m.i == 0; // fails", "assert n > 0; // fails\ni = 1;\nwhile (n > 5) { }"),
+		"only where the assertion fails": inv("m.i == 0;", "assert n > 0; // fails\nif (n <= 0) { i = 1; }"),
+		"in a spec's start": "event e;\nspec A observes e { var i: int; start state S { entry {\nassert i > 0; // fails\ni = 0 - i;\n} } }\n" +
+			"init-condition A.i < 9;\ninvariant kept: A.i >= 0; // fails\n" +
+			"machine M { start state S { entry { send this, e; } ignore e; } }\nProof { prove kept; prove default; }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			solves(t, src)
+		})
+	}
+}
+
 // TestSolvedEndless: an assertion before a loop that may never end has a trace, and a trace through a loop is confirmed where the
 // interpreter runs it.
 func TestSolvedEndless(t *testing.T) {

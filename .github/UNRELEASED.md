@@ -22,6 +22,8 @@ such as an install script, has none.
   `write |1: broken pipe`. The query is asked in another way, or reported as unknown with the crash.
 - `pogo verify`: a value cast from `any` is one that a program can hold: an event is no message, and a seq's length isn't negative. True
   asserts about one weren't proved, and some were refuted with a trace that no run has.
+- `pogo verify`: a trace to a broken invariant passes the asserts of its last step. It could stop at a failing assert, with the note
+  `the last one fails before the invariant can`, where another run breaks the invariant or none does.
 
 ## Docs
 

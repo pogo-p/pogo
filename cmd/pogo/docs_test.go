@@ -78,7 +78,7 @@ func TestDocsExamples(t *testing.T) {
 		{"every schedule", "", "", all, 1, "customer charged twice"},
 		{"fixed", charge, once, all, 0, "proven: every schedule"},
 		{"proved", charge, once, verify, 0, "verified"},
-		{"one trace for two rules", "", "", []string{"verify", "--dev"}, 1, "the same steps as for "},
+		{"stopped by the assert", "", "", []string{"verify", "--dev"}, 1, "no counterexample for invariant chargedOnce"},
 	})
 	runVariants(t, lock, []variant{
 		{"lock", "", "", all, 0, "proven: every schedule"},

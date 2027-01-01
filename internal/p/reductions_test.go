@@ -78,6 +78,13 @@ func TestVerifyReductions(t *testing.T) {
 		"inbox.p": {
 			{"a message put in front", "after += (sizeof(after), more())", "after += (0, more())"},
 		},
+		"order.p": {
+			{"steps that begin in another order", "axiom forall (i: int, j: int) :: 0 <= i && i < j && j <= last() ==> began(i) < began(j);\n", ""},
+			{"a message sent before its step begins", " && began(by(w)) < w;", ";"},
+			{"a message taken before it is sent", " && m < began(i) &&", " &&"},
+			{"a message passed over that counts", "flying(taken, i, w) && !passes(i, w) ==>", "flying(taken, i, w) ==>"},
+			{"messages taken in any order", "flying(taken, i, w) && !passes(i, w) ==>", "false ==>"},
+		},
 	} {
 		text, err := os.ReadFile(filepath.Join(testdataRoot, "pogo/reductions", file)) //nolint:gosec // the repo's own programs
 		if err != nil {

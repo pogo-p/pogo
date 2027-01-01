@@ -42,7 +42,7 @@ type Counterexample struct {
 	Explicit  bool     // found by the explicit search: the interpreter's own steps, not a model's
 	Unbroken  string   `json:",omitempty"` // replayed, why it doesn't
 	Hint      string   `json:",omitempty"` // for a state before an induction step, the invariant it may lack
-	Overtakes string   `json:",omitempty"` // which message it takes before an earlier one of the same sender: no run takes these steps
+	overtakes bool     // it takes a message before one that P takes first: no run takes these steps
 }
 
 // World is the counterexample's world: "1 machine", "3 machines".
@@ -210,6 +210,11 @@ type unrolling struct {
 	sent        []term     // every label sent so far, on whichever path: what each step can take
 	gotos       [][]term   // of them, the gotos into each machine
 	halted      []term     // whether each machine has stopped
+	posts       [][]term   // per step, the labels of the events it may send
+	ordered     bool       // a trace took a message before one that P takes first: the search goes by P's order from then on
+	width       []int      // per step, the most labels one handler sends
+	began       []term     // inOrder's: when each step began
+	sentAt      string     // and when each label was sent, by its count
 	picks       [][][]pick // per step and handler, what the solver chose in it
 	induction   bool       // its first state is any where the invariants hold, not an initial one
 }
@@ -318,11 +323,19 @@ func (v *verifier) preludeOf(kinds []*MachineDecl, sets []int, pures []string, a
 	return out
 }
 
+// unrolling is an empty one in v's world. Searches run side by side, so what they read of the program is worked out here, before.
+func (v *verifier) unrolling(q *query) *unrolling {
+	if v.s.sent == nil {
+		v.s.sent = slices.DeleteFunc(append(v.s.events(), haltEvent), func(ev string) bool { return !v.sends(ev) })
+	}
+	return &unrolling{v: v, q: q, kinds: v.kinds}
+}
+
 // unroll builds depth steps from the initial states of a world of machines of these kinds, with invs as the targets
 // at every depth.
 func (v *verifier) unroll(kinds []*MachineDecl, depth int, invs []*Invariant) *unrolling {
 	w := v.among(kinds)
-	u := &unrolling{v: w, q: searchQuery(len(kinds)), kinds: kinds}
+	u := w.unrolling(searchQuery(len(kinds)))
 	g := w.initialWorld(u)
 	var asserts []target
 	ends := smtTrue
@@ -761,7 +774,7 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 		post   *globals
 	}
 	var posts []taken
-	first := len(u.hs) == 0
+	first, width := len(u.hs) == 0, 0
 	var opts, sent []term
 	var picks [][]pick
 	gotos := make([][]term, len(u.kinds))
@@ -814,7 +827,7 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 				}
 			} else {
 				t = v.take(q, pre, h, l, r, nil, false)
-				sent, gotos[j] = append(sent, t.sends...), append(gotos[j], t.gotos...)
+				sent, gotos[j], width = append(sent, t.sends...), append(gotos[j], t.gotos...), max(width, len(t.sends))
 			}
 			for _, pc := range t.halts {
 				stops = append(stops, and(chosen, pc))
@@ -863,7 +876,10 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 		known = append(known, eq(l, k))
 	}
 	q.assume(or(known...)) // the label taken is one sent before
-	u.sent = append(u.sent, sent...)
+	u.sent, u.width = append(u.sent, sent...), append(u.width, width)
+	u.posts = append(u.posts, slices.DeleteFunc(slices.Clone(sent), func(l term) bool {
+		return slices.ContainsFunc(gotos, func(ls []term) bool { return slices.Contains(ls, l) })
+	}))
 	for j := range gotos {
 		u.gotos[j] = append(u.gotos[j], gotos[j]...)
 	}
@@ -1258,7 +1274,8 @@ type inductionWorld struct {
 // premises and goals hold; its targets are st.invs afterwards. Nil when every path of the step aborts.
 func (v *verifier) inductive(n, k int, st stuckStep) *unrolling {
 	w := v.world(n)
-	u := &unrolling{v: w, q: &query{name: "induction " + st.step}, induction: true}
+	u := w.unrolling(&query{name: "induction " + st.step})
+	u.induction = true
 	q := u.q
 	pre := w.fresh(q)
 	var ls []term
@@ -1329,14 +1346,19 @@ func (u *unrolling) run(ctx context.Context, bin string, prelude []string, timeo
 	var out []Counterexample
 	found := map[string]bool{}
 	var at mark
+	u.began = nil
 	for d, ts := range u.targets {
 		to := u.marks[d]
 		cmds := q.between(at, to)
 		at = to
-		if err := do(cmds...); err != nil {
-			return nil, -1, err
-		}
 		for {
+			for u.ordered && len(u.began) < d {
+				cmds = append(cmds, u.inOrder(len(u.began))...)
+			}
+			if err := do(cmds...); err != nil {
+				return nil, -1, err
+			}
+			cmds = nil
 			var open []target
 			var viols []term
 			past := smtTrue // the run passes the assertions already found to fail
@@ -1390,8 +1412,12 @@ func (u *unrolling) run(ctx context.Context, bin string, prelude []string, timeo
 			if r == smt.Unsat {
 				break
 			}
+			if len(broken) > 0 && broken[0].overtakes && !u.ordered {
+				u.ordered = true
+				continue
+			}
 			// a model under quantifiers can be partial: one that breaks nothing is no answer
-			if r == smt.Unknown || len(broken) == 0 {
+			if r == smt.Unknown || len(broken) == 0 || broken[0].overtakes {
 				return out, d, nil
 			}
 			for _, c := range broken {
@@ -1560,7 +1586,7 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 			c.Steps = []Step{before, startsBy(t.spec)}
 		}
 		if played != nil {
-			c.Overtakes = played.replay.early
+			c.overtakes = played.replay.early
 		}
 		bound := map[string]Value{}
 		for _, w := range t.witnesses {
@@ -1598,7 +1624,7 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 			c.Broken = c.Unbroken == ""
 		}
 		if looped && !c.Broken && (t.inv == nil || !c.Replayed) { // a loop's rest is as its invariants say, not as it runs
-			c.Abstract, c.Replayed, c.Unplayed, c.Unbroken, c.Overtakes = true, false, "a step runs a loop as its invariants say", "", ""
+			c.Abstract, c.Replayed, c.Unplayed, c.Unbroken = true, false, "a step runs a loop as its invariants say", ""
 		}
 		if out = append(out, c); t.inv == nil {
 			break

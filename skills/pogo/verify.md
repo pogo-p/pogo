@@ -83,9 +83,9 @@ invariant askOrGrant: forall (e: eGrant, f: eAsk) :: inflight e && inflight f ==
 | pogo prints | Do |
 |---|---|
 | `verified` | done, if you ran it without `--dev` |
-| `COUNTEREXAMPLE` with `replayed` or `explored` | a real bug, unless it also says `NOT IN P'S ORDER`: tell it as a story, as for a trace of `pogo check` |
+| `COUNTEREXAMPLE` with `replayed` or `explored` | a real bug: tell it as a story, as for a trace of `pogo check` |
 | `COUNTEREXAMPLE` with `NOT REPLAYED` | go through the steps by hand first |
-| `COUNTEREXAMPLE` with `NOT IN P'S ORDER` | no run takes these steps. Look for the bug with `pogo check -x` on a test; it doesn't look at invariants, so put the rule in an `assert` or a spec. If there is none, the rule rests on the order of messages, which a proof doesn't know: wait for an answer between two sends |
+| `NOT INDUCTIVE`, as a message is taken before one sent earlier | the rule rests on the order of messages, which a proof doesn't know: wait for an answer between two sends |
 | `NOT INDUCTIVE` | one step breaks the rule from the state under `before`. Say why that state can't happen, as a new invariant |
 | `unknown` with a `hint` | add the fact, if it is true |
 | `unknown`, and no `before` state for the rule | run it with `--set verify.machines=3`: pogo looks for one among 2 machines, and a server with two clients is 3 |

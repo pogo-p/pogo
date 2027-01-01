@@ -186,6 +186,7 @@ harder to prove. Which rules cvc5 manages within its limits does depend on it.
 | [Choices never read](#choices-never-read) | The other values of a choice that the run made and didn't use | They give the same run |
 | Entries without code | The step that enters a state without entry code | It changes nothing a rule can read, and commutes with every other step |
 | Repeated messages | Of messages with the same content, all but one in what was `sent`; those in flight are all kept | `sent` says whether, not how often |
+| [Order of messages](#order-of-messages) | Steps that take a message before one that P's inbox has first | No run takes them |
 | States on disk | Nothing: the states still to expand are in a file, and about 50 bytes each stay in memory | |
 
 ### Proved in P
@@ -205,6 +206,7 @@ them for any program: pure functions without a body stand for its code. They are
 | [coins.p](../../testdata/pogo/reductions/coins.p) | Coins joined | What is built from coins with `&&`, `\|\|` and `!` can come out true and false |
 | [once.p](../../testdata/pogo/reductions/once.p) | Failures ruled out once | Commands that each check some failures, and take it that the others don't happen, show together that no run fails or breaks a rule, if none rests on itself by way of others |
 | [loop.p](../../testdata/pogo/reductions/loop.p) | Limited unrolling | What holds after the iterations followed, and in every state that the invariants allow after more, holds after the loop, where the last iteration followed ends in such a state |
+| [order.p](../../testdata/pogo/reductions/order.p) | Order of messages | Steps taken whole are those of a run of P, which may go on with another machine at each send, exactly where the steps and messages have times by which each step takes what the inbox has first |
 
 The other rows have no such rule: they order or store work, ask a question once, or leave out assumptions, which only makes a
 proof harder.
@@ -215,7 +217,10 @@ the Go code does what the P says. The P leaves out:
 - hashes: `search.p` takes a key to be exact;
 - function calls, and collections written in part, in `forget.p`;
 - `new`, specs and a `goto` on its way in `rename.p`, and `new` in `apart.p`;
-- the order of an inbox in `rename.p`, whose messages on their way are a bag, as in a proof; `check` keeps the order;
+- the order of an inbox in `rename.p`, whose messages on their way are a bag, as in a proof; `check` keeps the order, and `verify`'s
+  searches do where a trace needs it;
+- in `order.p`, how the explicit search works out from the steps which messages came first, without times: `TestRandomOrders` compares
+  both searches with P's inboxes on random programs;
 - halting, in `apart.p` and `forget.p`: the inbox of a machine that halted differs between the two orders, and no code reads it;
 - how pogo works out what no iteration of a loop changes, in `loop.p`;
 - cycles: `first.p` is about rules that a state breaks, and nothing here is about liveness;
@@ -401,6 +406,22 @@ bound to the model's witnesses: the report says it fails there, that it HOLDS (i
 interpreter can't evaluate (a quantifier over ints, or over labels the body doesn't limit to sent ones). A trace
 through a loop over anything but machines runs that loop by its invariants, and is marked possibly unreachable instead
 of replayed.
+
+### Order of messages
+
+To a proof the messages on their way are in no order. P puts each in its receiver's inbox when it is sent, and gives a machine the
+first one that its state doesn't defer. Both searches begin without that order, as most traces don't need it. Once a replayed trace takes
+a message before one that P gives the machine first, it is dropped, and that world is searched again with the order kept.
+
+A step of a trace is a whole handler, but in a run of P another machine may go on at each send. So the second of two steps may have sent its
+message before the first one did. What the steps do say:
+
+- a machine sends its messages one after the other, and what it took was sent before what it sends next;
+- of the messages to a machine that it wouldn't have passed over, the one that it took was sent first.
+
+The explicit search keeps, as a part of the state, which messages in flight came before which by these two. The unrolling gives each
+message and each step a time that keeps to them. A world searched with the order has more states, so it may end sooner at a limit. A
+trace that couldn't be replayed isn't looked at for its order.
 
 ## The contradiction check
 

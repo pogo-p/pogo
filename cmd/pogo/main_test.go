@@ -2097,61 +2097,57 @@ invariant low: forall (s: Server) :: s.n < 5;
 	}
 }
 
-// TestVerifyOvertakes: a trace that takes a message before an earlier one of the same sender says so, by either search, but not where
-// the earlier one may be passed over: deferred, dropped, another machine's or not of the receive.
-func TestVerifyOvertakes(t *testing.T) {
-	const src = `event eOne; event eTwo; event eGo;
+// TestVerifyOrder: neither search has a trace that takes a message before one that P gives the machine first, but each has one where the
+// earlier one may be passed over, or may come later: deferred, ignored, not of the receive, or sent for no reason before it.
+func TestVerifyOrder(t *testing.T) {
+	const src = `event eOne; event eTwo; event eGo; event eAsk;
 pure b(): B;
-axiom b() != default(B);
+pure c(): C;
+axiom b() != default(B) && c() != default(C);
 machine A { var done: bool; start state S { entry { %s done = true; } } }
-machine C { start state S { entry { %s } } }
-machine B { var one: bool; start state S { %s } }
+machine C { start state S { entry { %s } on eAsk do { send b(), eTwo; } } }
+machine B { var one: bool; start state S { %s ignore eAsk; } }
 init-condition forall (x: B) :: x == b() && !x.one;
 invariant toB: forall (e: event, m: machine) :: inflight e && e targets m && (e is eOne || e is eTwo || e is eGo) ==> m is B;
+invariant toC: forall (e: event, m: machine) :: inflight e && e targets m && e is eAsk ==> m is C;
 `
-	const one, two, goes = "send b(), eOne;", "send b(), eTwo;", "send b(), eGo;"
+	const one, two, goes, ask = "send b(), eOne;", "send b(), eTwo;", "send b(), eGo;", "send c(), eAsk;"
 	const takes = "on eOne do { one = true; } on eTwo do { assert one; } ignore eGo;"
 	const waits = "defer eOne, eTwo, halt; on eGo do { receive { case eTwo: { assert one; } %s } }"
 	const nulls = "%s on null do { assume exists (a: A) :: a.done; goto T; } ignore eGo; } state T { " + takes
-	const limit = "search-timeout=1m"
-	for by, args := range map[string][]string{"explored": vset("strategy=search", "machines=2", limit), "solved": vset("strategy=search", "machines=2", limit, "explore=0")} {
+	for by, args := range map[string][]string{"explored": {"depth=1"}, "solved": {"depth=6", "explore=0"}} {
 		for _, c := range []struct {
 			name, a, c, b string
-			marked        bool
+			fails         bool
 		}{
-			{"same sender", one + two, "", takes, true},
-			{"deferred", one + two, "", "defer eOne; on eTwo do { assert one; } ignore eGo;", false},
-			{"dropped", one + goes + two, "", "ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo, eOne; on eTwo do { assert one; }", false},
-			{"dropped, then handled", one + goes + two, "",
-				"ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo; on eOne do { } on eTwo do { assert one; }", false},
+			{"same sender", one + two, "", takes, false},
+			{"by way of another", one + ask, "", takes, false},
+			{"by way of another, sent after", ask + one, "", takes, true},
+			{"deferred", one + two, "", "defer eOne; on eTwo do { assert one; } ignore eGo;", true},
+			{"dropped", one + goes + two, "", "ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo, eOne; on eTwo do { assert one; }", true},
+			{"dropped, not handled later", one + goes + two, "",
+				"ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo, eTwo; on eOne do { assert false; }", false},
 			{"ignored behind the one taken", goes + one + two, "",
-				"ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo; on eOne do { one = true; } on eTwo do { assert one; }", true},
-			{"the second of equal ones", one + one + two, "", "on eOne do { one = !one; } on eTwo do { assert !one; } ignore eGo;", true},
-			{"by name in the other order", two + one, "", "on eTwo do { one = true; } on eOne do { assert one; } ignore eGo;", true},
-			{"another sender", "", two, takes, false},
-			{"in a receive", goes + one + two, "", fmt.Sprintf(waits, "case eOne: { }"), true},
-			{"not of the receive", goes + one + two, "", fmt.Sprintf(waits, ""), false},
-			{"halt in a receive", goes + "send b(), halt;" + two, "", fmt.Sprintf(waits, ""), true},
-			{"dropped before the null event", one + two, "", fmt.Sprintf(nulls, "ignore eOne; defer eTwo;"), false},
-			{"deferred at the null event", one + two, "", fmt.Sprintf(nulls, "defer eOne, eTwo;"), true},
+				"ignore eOne, eTwo; on eGo goto T; } state T { ignore eGo; on eOne do { one = true; } on eTwo do { assert one; }", false},
+			{"the second of equal ones", one + one + two, "", "on eOne do { one = !one; } on eTwo do { assert !one; } ignore eGo;", false},
+			{"by name in the other order", two + one, "", "on eTwo do { one = true; } on eOne do { assert one; } ignore eGo;", false},
+			{"another sender", "", two, takes, true},
+			{"in a receive", goes + one + two, "", fmt.Sprintf(waits, "case eOne: { }"), false},
+			{"not of the receive", goes + one + two, "", fmt.Sprintf(waits, ""), true},
+			{"halt in a receive", goes + "send b(), halt;" + two, "", fmt.Sprintf(waits, ""), false},
+			{"dropped before the null event", one + two, "", fmt.Sprintf(nulls, "ignore eOne; defer eTwo;"), true},
+			{"deferred at the null event", one + two, "", fmt.Sprintf(nulls, "defer eOne, eTwo;"), false},
 		} {
-			f := filepath.Join(t.TempDir(), "order.p")
-			write(t, f, fmt.Sprintf(src, c.a, c.c, c.b))
-			out := pogo(t, 1, append(slices.Clone(args), f)...)
-			if !strings.Contains(out, "assertion breaks") || strings.Contains(out, "NOT IN P'S ORDER, no run takes these steps: B(2) takes ") != c.marked ||
-				strings.Contains(out, ", which A(1) sent first. Another run may break it: pogo check -x on a test looks for one") != c.marked {
-				t.Errorf("%s, %s: marked, want %v: %s", by, c.name, c.marked, out)
-			}
-			if want := "sends eTwo to B(2)\n          sends eOne to B(2)"; strings.HasPrefix(c.a, two) && !strings.Contains(out, want) {
-				t.Errorf("%s: want the sends in order, %q: %s", by, want, out)
-			}
+			t.Run(by+", "+c.name, func(t *testing.T) {
+				t.Parallel()
+				f := filepath.Join(t.TempDir(), "order.p")
+				write(t, f, fmt.Sprintf(src, c.a, c.c, c.b))
+				out := pogo(t, 1, append(vset(append([]string{"strategy=search", "machines=3", "search-timeout=1m"}, args...)...), f)...)
+				if strings.Contains(out, "assertion breaks") != c.fails || strings.Contains(out, "gave up") {
+					t.Errorf("fails, want %v: %s", c.fails, out)
+				}
+			})
 		}
-	}
-	f := filepath.Join(t.TempDir(), "rule.p")
-	write(t, f, fmt.Sprintf(src, one+two, "", "on eOne do { one = true; } on eTwo goto T; ignore eGo; } state T { ignore eOne, eTwo, eGo;")+
-		"invariant order: forall (x: B) :: x is T ==> x.one;\n")
-	if out := pogo(t, 1, append(vset("strategy=search", "machines=2"), f)...); !strings.Contains(out, "pogo check doesn't look at invariants, so state it in an assert") {
-		t.Errorf("an invariant: %s", out)
 	}
 }
 

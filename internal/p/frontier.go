@@ -172,7 +172,8 @@ type stateCodec struct {
 	ids           map[any]uint64
 	events, lists map[string]uint64 // ids of event names and of []string, looked up without allocating a key
 	vals          []any
-	buf           []byte // namesID's scratch
+	buf           []byte   // namesID's scratch
+	ordered       []string // arrivals.events, if states have the order of their messages
 }
 
 func newStateCodec(all *stateRefs) *stateCodec {
@@ -250,6 +251,9 @@ func (c *stateCodec) append(b []byte, st *xstate) []byte {
 		}
 	}
 	b = c.messages(b, st.flying)
+	if c.ordered != nil {
+		b = counts(counts(counts(b, st.order.before), st.order.known), st.order.since)
+	}
 	b = binary.AppendUvarint(b, uint64(len(st.flown))) // the sent ones in flight, by index
 	for _, i := range st.flown {
 		b = binary.AppendUvarint(b, uint64(i)) //nolint:gosec // an index
@@ -261,6 +265,18 @@ func (c *stateCodec) append(b []byte, st *xstate) []byte {
 	}
 	b = binary.AppendVarint(b, st.count)
 	binary.LittleEndian.PutUint32(b[start:], uint32(len(b)-start-4)) //nolint:gosec // a state's size fits
+	return b
+}
+
+// counts appends lists of messages' counts.
+func counts(b []byte, lists [][]int64) []byte {
+	b = binary.AppendUvarint(b, uint64(len(lists)))
+	for _, l := range lists {
+		b = binary.AppendUvarint(b, uint64(len(l)))
+		for _, n := range l {
+			b = binary.AppendVarint(b, n)
+		}
+	}
 	return b
 }
 
@@ -361,6 +377,9 @@ func (c *stateCodec) state(st *xstate, enc []byte, machines int) *xstate {
 		}
 	}
 	st.flying = d.messages(st.flying[:0])
+	if o := &st.order; c.ordered != nil {
+		o.events, o.before, o.known, o.since = c.ordered, d.counts(o.before[:0]), d.counts(o.known[:0]), d.counts(o.since[:0])
+	}
 	st.sent = st.sent[:0]
 	for n := d.uint(); n > 0; n-- {
 		st.sent = append(st.sent, st.flying[d.uint()])
@@ -391,6 +410,20 @@ func (d *decoder) int() int64 {
 	v, n := binary.Varint(d.b)
 	d.b = d.b[n:]
 	return v
+}
+
+func (d *decoder) counts(lists [][]int64) [][]int64 {
+	for range d.uint() {
+		var l []int64
+		if n := d.uint(); n > 0 {
+			l = make([]int64, n)
+			for i := range l {
+				l[i] = d.int()
+			}
+		}
+		lists = append(lists, l)
+	}
+	return lists
 }
 
 func (d *decoder) fixed() uint64 {

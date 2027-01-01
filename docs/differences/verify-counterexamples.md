@@ -7,8 +7,8 @@ You may get:
 
 - **A trace:** steps from an initial state that break the invariant. pogo runs them to confirm them (`replayed`).
   `NOT REPLAYED` means it couldn't, so check them by hand. A trace marked as possibly unreachable went through a loop
-  by its invariants. `NOT IN P'S ORDER` means that it takes a message before one that the same machine sent first: no run
-  takes these steps, though another may break the rule.
+  by its invariants. A replayed trace takes messages in the order that P delivers them, which a proof doesn't know: a rule
+  that rests on that order has no trace, and isn't proved.
 - **A counterexample to induction:** one step, from a state where the proof's invariants hold, that breaks one. That
   state may be unreachable: the proof needs a stronger invariant, or the model needs fixing.
 - **"no counterexample"**, with where the solver gave up, if it did. It doesn't mean the invariant holds.

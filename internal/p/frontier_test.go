@@ -45,7 +45,8 @@ func frontierState() *xstate {
 	wait := waiting{[]*frame{caller, {code: &code{id: 2}, to: 1}}, crossing{passing, s2, IntV(4), &FunDecl{Name: "f"}}}
 	return &xstate{ms: []xmachine{{s1, vals, hs, wait}, {state: s2, wait: waiting{frames: []*frame{caller}}}},
 		sent: []message{msg, {1, event{"halt", Null}, -1}}, flying: []message{other, msg}, flown: []int{1},
-		pending: map[int]goingTo{1: {s2, IntV(7)}, 2: {s1, nil}}, count: 9}
+		pending: map[int]goingTo{1: {s2, IntV(7)}, 2: {s1, nil}}, count: 9,
+		order: arrivals{events: []string{"e"}, before: [][]int64{nil, {5}}, known: [][]int64{{5, 4}, nil}, since: [][]int64{nil, {4}}}}
 }
 
 // TestStateCodec: a state reads back as it was written, by another worker too, into a state read before.
@@ -54,6 +55,7 @@ func TestStateCodec(t *testing.T) {
 	want := frontierState()
 	refs := &stateRefs{ids: map[any]uint64{}}
 	w, r := newStateCodec(refs), newStateCodec(refs)
+	w.ordered, r.ordered = want.order.events, want.order.events
 	small := &xstate{ms: []xmachine{{state: want.ms[1].state}, {state: want.ms[0].state}}}
 	got := &xstate{}
 	for _, st := range []*xstate{small, want, small, want} { // the scratch grows, then shrinks, then grows

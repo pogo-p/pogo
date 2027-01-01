@@ -66,8 +66,8 @@ type replaying struct {
 	mu      *sync.Mutex // explicit search: the workers share pures and the solver
 	sent    []message
 	flying  []message
-	by      map[int64]origin                              // a trace's: where the message of each count comes from, if known; else nil
-	early   string                                        // of a trace: the first message taken before one that P takes first
+	order   *arrivals                                     // what is sure of the order the messages in flight were sent in; nil: not kept
+	early   bool                                          // with order, that a step took a message before one that P takes first
 	pending map[int]goingTo                               // by machine ID
 	count   int64                                         // the step's next label's action count
 	fault   string                                        // the program's failure that stopped the last step
@@ -106,82 +106,26 @@ func (rp *replaying) settle(fr *frame, slot int, read bool) {
 	}
 }
 
-// origin is a message's place among those that machine from sent.
-type origin struct {
-	from int // its ID; 0: not known
-	n    int64
-}
-
 // send records ev sent by machine from to machine to, under the next action count.
 func (rp *replaying) send(from, to int, ev event) {
 	msg := message{to, ev, rp.count}
 	rp.count++
 	rp.sent, rp.flying = append(rp.sent, msg), append(rp.flying, msg)
-	if rp.by != nil {
-		rp.by[msg.n] = origin{from, msg.n}
+	if rp.order != nil {
+		rp.order.sent(from, msg)
 	}
 }
 
 // land takes flying[at] off the network for m, about to react to it.
 func (rp *replaying) land(m *machine, at int) {
-	if rp.by == nil {
-		rp.flying = slices.Delete(rp.flying, at, at+1)
-		return
-	}
-	if rp.early == "" {
-		rp.early = rp.overtakes(m, at)
-	}
-	msg := rp.flying[at]
+	rp.arrives(m, at)
 	rp.flying = slices.Delete(rp.flying, at, at+1)
-	taken := rp.by[msg.n]
-	for _, o := range slices.Backward(rp.flying) {
-		switch by := rp.by[o.n]; {
-		case !sameContent(o, msg):
-		case by.from != taken.from: // P may have given m this one
-			delete(rp.by, o.n)
-		case by.n < taken.n: // P gives m the first of equal ones, so a later one is left
-			rp.by[o.n], taken = taken, by
-		}
-	}
-	rp.drops(m, func(by origin) bool { return by.from != taken.from || by.n < taken.n })
-}
-
-// drops forgets the messages that m ignores and P came past on the way to the event m takes: it dropped them.
-func (rp *replaying) drops(m *machine, past func(origin) bool) {
-	for _, o := range rp.flying {
-		if o.to == m.id && m.queued(o.ev.name) == Ignore && past(rp.by[o.n]) {
-			delete(rp.by, o.n)
-		}
-	}
 }
 
 // takeNull has m take the null event, which P gives it once it came past its whole inbox.
 func (rp *replaying) takeNull(m *machine) {
-	rp.drops(m, func(origin) bool { return true })
+	rp.arrives(m, takesNull)
 	m.reacts(nullTaken, Pos{})
-}
-
-// overtakes says which message P gives m before flying[at], as the same machine sent it first; "" if none that it knows of.
-func (rp *replaying) overtakes(m *machine, at int) (first string) {
-	for _, msg := range rp.flying {
-		if !sameContent(msg, rp.flying[at]) {
-			continue
-		}
-		by := rp.by[msg.n]
-		if by.from == 0 {
-			return ""
-		}
-		i := slices.IndexFunc(rp.flying, func(o message) bool {
-			b := rp.by[o.n]
-			return o.to == m.id && b.from == by.from && b.n < by.n && m.queued(o.ev.name) == Do
-		})
-		if i < 0 {
-			return ""
-		}
-		first = cmp.Or(first, fmt.Sprintf("%s takes %s before %s, which %s sent first", m, evString(msg.ev), evString(rp.flying[i].ev),
-			m.r.machines[by.from-1]))
-	}
-	return first
 }
 
 // choice is the model's next choice at pos on the path taken.
@@ -198,9 +142,10 @@ func (rp *replaying) choice(pos Pos) Value {
 	return v
 }
 
-// create is the machine the model's new at e gives. In the model that is any of the kind, as all are there from the start:
+// create is the machine the model's new at e gives by. In the model that is any of the kind, as all are there from the start:
 // the replay stops where a run could not have made it then.
-func (rp *replaying) create(r *run, e *NewExpr, payload Value) Value {
+func (rp *replaying) create(by *machine, e *NewExpr, payload Value) Value {
+	r := by.r
 	if rp.pick != nil || e.M == nil {
 		panic(replayStop("it creates a machine"))
 	}
@@ -225,6 +170,7 @@ func (rp *replaying) create(r *run, e *NewExpr, payload Value) Value {
 		panic(replayStop(fmt.Sprintf("new at %s gives %s, which %s", e.Pos, mv, why)))
 	}
 	rp.news[mv.ID] = true
+	rp.order.made(by.id, mv.ID)
 	rp.pending[mv.ID] = goingTo{start.s, payload} // the model's start may take another
 	for _, m := range slices.Concat(r.machines, r.monitors) {
 		for i, v := range m.vars {
@@ -393,7 +339,7 @@ func (u *unrolling) replay(s *smt.Solver, kinds []*MachineDecl, hs []int, labels
 	if why := model.load(r); why != "" {
 		return nil, why, nil
 	}
-	rp.sent, rp.flying, rp.pending, rp.by = model.sent, model.flying, model.pending, map[int64]origin{}
+	rp.sent, rp.flying, rp.pending, rp.order = model.sent, model.flying, model.pending, u.v.arrivals(len(model.flying), len(r.machines))
 	if unstarted != nil {
 		_, bug, why := r.startSpecs()
 		if bug != nil {

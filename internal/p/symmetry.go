@@ -256,7 +256,7 @@ func (x *explorer) canonical() uint64 {
 			c.mh = append(c.mh, h)
 		}
 	}
-	c.b = x.appendMessages(x.appendPending(appendHashes(c.b[:0], c.mh), c.ren), c.ren)
+	c.b = x.appendOrder(x.appendMessages(x.appendPending(appendHashes(c.b[:0], c.mh), c.ren), c.ren), c.ren)
 	if x.world != nil {
 		c.b = binary.LittleEndian.AppendUint64(c.b, c.table.as(c.ren))
 	}

@@ -24,8 +24,12 @@ var receiveCases = []struct {
 		states: `start state S { entry { var k: int; k = 3; send this, eGo; receive { case eGo: { } } n = k; } }`},
 	{name: "a payload", want: []int{0, 4},
 		states: `start state S { entry { send this, eNum, 4; receive { case eNum: (x: int) { n = x; } } } }`},
-	{name: "either case", want: []int{0, 1, 4, 5, 6},
+	{name: "the first sent", want: []int{0, 1, 5},
 		states: `start state S { entry { send this, eGo; send this, eNum, 4;
+			receive { case eNum: (x: int) { n = x; } case eGo: { n = 1; } }
+			receive { case eNum: (x: int) { n = n + x; } case eGo: { n = n + 2; } } } }`},
+	{name: "either case", want: []int{0, 1, 4, 5, 6},
+		states: `start state S { entry { if ($) { send this, eGo; send this, eNum, 4; } else { send this, eNum, 4; send this, eGo; }
 			receive { case eNum: (x: int) { n = x; } case eGo: { n = 1; } }
 			receive { case eNum: (x: int) { n = n + x; } case eGo: { n = n + 2; } } } }`},
 	{name: "a message that it doesn't wait for", want: []int{0, 4, 5},

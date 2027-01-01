@@ -258,6 +258,29 @@ Proof { prove T; }
 	}
 }
 
+// TestVerifyTracesSideBySide: worlds searched at once have their traces put in order at once. What that reads of the program is shared, so
+// with -race none may write it.
+func TestVerifyTracesSideBySide(t *testing.T) {
+	t.Parallel()
+	const src = `event eGo;
+machine A { start state S { entry { send this, eGo; } on eGo do { assert false; } } }
+machine B { start state S { entry { send this, eGo; } on eGo do { assert false; raise halt; } } }
+machine C { start state S { entry { send this, eGo; } on eGo do { assert false; } } }
+machine D { start state S { entry { send this, eGo; } on eGo do { assert false; } } }
+invariant some: forall (a: A) :: a is S;
+`
+	for _, explore := range []int{0, 1000} {
+		res, err := program(t, src).Verify(t.Context(), p.VerifyOptions{Strategy: p.StrategySearch, Workers: 8, Timeout: time.Second, Machines: 2, Messages: 1,
+			Depth: 2, SearchTimeout: searchTime, Explore: explore})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Counterexamples) != 4 {
+			t.Errorf("explore %d: traces %+v, want one of each machine", explore, res.Counterexamples)
+		}
+	}
+}
+
 // TestVerifySearchOrder: what a statement evaluates before a call that waits is read before the call, so a resumed
 // statement uses it as it was; the proof can't show it (values kept across a receive are arbitrary), the search can.
 func TestVerifySearchOrder(t *testing.T) {
@@ -1148,7 +1171,7 @@ event eHalt; event eGo; event eOut;
 machine M {
     var n: int;
     start state A {
-        entry { send this, eGo; send this, eHalt; }
+        entry { if ($) { send this, eGo; send this, eHalt; } else { send this, eHalt; send this, eGo; } }
         on eHalt do { n = n + 1; send this, eOut; raise halt; }
         on eGo do { n = n + 2; goto B; }
         ignore eOut;

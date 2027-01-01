@@ -55,7 +55,8 @@ type xstate struct {
 	sent, flying []message
 	pending      map[int]goingTo
 	count        int64
-	flown        []int   // sent[i] is flying[flown[i]], for i < len(flown): encoded once; snapshot's only
+	flown        []int // sent[i] is flying[flown[i]], for i < len(flown): encoded once; snapshot's only
+	order        arrivals
 	vals         []Value // the arrays of ms' vals and hs, each machine's a part: a scratch state reuses them
 	hs           []uint64
 }
@@ -136,6 +137,7 @@ type explorer struct {
 	sym       *symmetry // the machines renaming may swap; nil: none
 	probe     *probe    // SymmetryAuto's, until it decides
 	reduced   float64   // symmetry on by the probe: its states per state up to renaming
+	overtaken bool      // a trace took a message before one that P takes first: the search starts again, keeping the order
 }
 
 // fingerprinting is add's scratch space, reused across states.
@@ -146,6 +148,7 @@ type fingerprinting struct {
 	hs     []uint64
 	vh     [][]uint64 // each machine's variables' hashes, by slot
 	rn     renaming
+	order  ordering
 }
 
 // bounds stop the explicit search: most states, initial states and memory (live heap; 0: none), its workers, the
@@ -318,6 +321,16 @@ func (v *verifier) explore(ctx context.Context, bin string, w world, invs []*Inv
 		if !skip { // skipped: no P state, or none runs from it
 			found, stop := x.bfs(ctx, &open)
 			out = append(out, found...)
+			again := func() (explored, error) {
+				closeAll()
+				res, err := v.explore(ctx, bin, w, open, bnd, b)
+				res.found = append(out, res.found...)
+				return res, err
+			}
+			if x.overtaken {
+				u.ordered = true
+				return again()
+			}
 			if len(x.rp.pures) > 0 && x.unchecked == "" { // other values of a pure without a body go unsearched
 				x.unchecked = "a pure function without a body takes one model's values"
 			}
@@ -326,10 +339,7 @@ func (v *verifier) explore(ctx context.Context, bin string, w world, invs []*Inv
 			}
 			if x.sym != nil && v.prog.tablesName && len(x.rp.pures) > 0 { // those of null may name machines and are in no table
 				u.named = true
-				closeAll()
-				res, err := v.explore(ctx, bin, w, open, bnd, b)
-				res.found = append(out, res.found...)
-				return res, err
+				return again()
 			}
 		}
 		blocks = append(blocks, "(assert "+not(state.term()).String()+")")
@@ -449,6 +459,10 @@ func (x *explorer) start(s *smt.Solver, u *unrolling) (state *pins, skip bool, e
 			return state, true, nil
 		}
 		w.rp.sent, w.rp.flying, w.rp.pending, w.rp.count = model.sent, model.flying, model.pending, model.count
+		if u.ordered {
+			w.rp.order = x.v.arrivals(len(w.rp.flying), len(w.r.machines))
+			w.codec.ordered = w.rp.order.events
+		}
 		w.world, w.params, w.given = table, paramsID, given
 		x.ws[i] = w
 	}
@@ -638,7 +652,7 @@ func (x *explorer) bfs(ctx context.Context, open *[]*Invariant) ([]Counterexampl
 		if x.probe != nil && x.probe.state.Load() != probing {
 			x.endProbe()
 		}
-		if why != "" {
+		if why != "" || x.overtaken {
 			return out, why
 		}
 	}
@@ -657,10 +671,9 @@ func (x *explorer) merge(open *[]*Invariant, exps []*expansion) (out []Counterex
 	for k, e := range exps {      // after every worker's nodes are in: traces read them
 		for _, f := range e.failed {
 			c := Counterexample{What: f.what, At: f.at, Machines: len(x.kinds), Replayed: true, Broken: true, Explicit: true}
-			if !x.reported[c.key()] {
+			if !x.reported[c.key()] && x.trace(&c, f.from.i, &f.a) {
 				x.reported[c.key()] = true
 				x.b.broken(f.failing)
-				c.Steps, c.Overtakes = x.trace(f.from.i, &f.a)
 				out = append(out, c)
 			}
 		}
@@ -671,11 +684,12 @@ func (x *explorer) merge(open *[]*Invariant, exps []*expansion) (out []Counterex
 			skip[u.inv] = true
 		}
 		for _, br := range e.broken {
-			x.b.broken(br.inv)
 			c := Counterexample{What: "invariant " + br.inv.Name, At: br.inv.Pos, Machines: len(x.kinds), Replayed: true, Broken: true,
 				Explicit: true, Witness: br.witness}
-			c.Steps, c.Overtakes = x.trace(bases[k]+br.k, nil)
-			out = append(out, c)
+			if x.trace(&c, bases[k]+br.k, nil) {
+				x.b.broken(br.inv)
+				out = append(out, c)
+			}
 		}
 		why = cmp.Or(why, e.why)
 	}
@@ -875,9 +889,9 @@ func (x *explorer) step(from *xstate, a action, pick func(int) int) (next bool, 
 	return x.take(a)
 }
 
-// trace is the steps from the initial state to node i, rebuilt by taking them again, then last, a step that fails, if any. It also
-// says which message they take out of P's order, if any.
-func (x *explorer) trace(i int, last *action) (steps []Step, overtakes string) {
+// trace gives c the steps from the initial state to node i, rebuilt by taking them again, then last, a step that fails, if any. Where a
+// step takes a message before one that P takes first, no run has them: ok is false, and x overtaken.
+func (x *explorer) trace(c *Counterexample, i int, last *action) (ok bool) {
 	var chain []int
 	for j := i; j > 0; {
 		chain = append(chain, j)
@@ -886,10 +900,15 @@ func (x *explorer) trace(i int, last *action) (steps []Step, overtakes string) {
 	}
 	slices.Reverse(chain)
 	from := x.root
+	if x.rp.order == nil {
+		unordered := *x.root
+		unordered.order = *x.v.arrivals(len(from.flying), len(x.r.machines))
+		from, x.rp.order = &unordered, &arrivals{}
+		defer func() { x.rp.order = nil }()
+	}
+	x.rp.early = false
 	x.restore(from)
-	x.rp.by, x.rp.early = map[int64]origin{}, ""
-	defer func() { x.rp.by = nil }()
-	steps = []Step{{State: x.lines(nil)}}
+	steps := []Step{{State: x.lines(nil)}}
 	for _, j := range chain {
 		n, picks := x.nodes.at(j)
 		a := action{int(n.id), int(n.at)}
@@ -901,14 +920,15 @@ func (x *explorer) trace(i int, last *action) (steps []Step, overtakes string) {
 		steps = append(steps, Step{Action: desc, Sends: x.sends(from, st), State: x.lines(from)})
 		from = st
 	}
-	overtakes = x.rp.early
 	if last != nil {
 		steps = append(steps, Step{Action: x.describe(from, *last)})
-		if last.at >= 0 {
-			overtakes = cmp.Or(overtakes, x.rp.overtakes(x.r.machines[last.id-1], last.at))
+		if last.at != entersState {
+			x.rp.arrives(x.r.machines[last.id-1], last.at)
 		}
 	}
-	return steps, overtakes
+	c.Steps = steps
+	x.overtaken = x.overtaken || x.rp.early
+	return !x.rp.early
 }
 
 // action is a step a state can take: machine id takes the message at index at in flight.
@@ -923,7 +943,7 @@ const (
 )
 
 // actions are the steps from st: a pending entry, else each distinct message in flight to the machine that its receive takes, if
-// it is in one, and the null event if it isn't; none if it halted.
+// it is in one, and the null event if it isn't; none if it halted. With the order kept, only what P may give the machine now.
 func (x *explorer) actions(st *xstate) []action {
 	var out []action
 	for _, m := range x.r.machines {
@@ -933,13 +953,21 @@ func (x *explorer) actions(st *xstate) []action {
 			}
 			continue
 		}
-		wait := &st.ms[m.id-1].wait
-		if !wait.in() && st.ms[m.id-1].state.Null != nil {
+		xm := &st.ms[m.id-1]
+		wait, ordered := &xm.wait, x.rp.order != nil
+		first := func(sent [][]int64, i int) bool { return !ordered || !behind(st.flying, m.id, sent[i], xm.passes) }
+		if !wait.in() && xm.state.Null != nil && first(st.order.known, m.id-1) {
 			out = append(out, action{id: m.id, at: takesNull}) // what is in flight to it may not have arrived
 		}
 		for i, msg := range st.flying {
-			if msg.to == m.id && (!wait.in() || wait.takes(msg.ev.name)) &&
-				!slices.ContainsFunc(st.flying[:i], func(o message) bool { return sameContent(o, msg) }) {
+			if msg.to != m.id || wait.in() && !wait.takes(msg.ev.name) || !first(st.order.before, i) {
+				continue
+			}
+			again := false // one just like it is a step already
+			for j := 0; j < i && !again; j++ {
+				again = sameContent(st.flying[j], msg) && (!ordered || st.sameOrder(j, i))
+			}
+			if !again {
 				out = append(out, action{id: m.id, at: i})
 			}
 		}
@@ -1090,6 +1118,9 @@ func (x *explorer) snapshotInto(st *xstate, hashed bool) {
 	}
 	st.vals, st.hs = vals, hs
 	st.flying = append(st.flying[:0], x.rp.flying...)
+	if x.rp.order != nil {
+		st.order.set(x.rp.order)
+	}
 	// a sent label already sent with the same content changes no invariant: keep one, the one in flight if any
 	st.sent, st.flown = st.sent[:0], st.flown[:0]
 	for i, msg := range x.rp.flying {
@@ -1118,6 +1149,9 @@ func (x *explorer) restore(st *xstate) {
 		}
 	}
 	x.rp.sent, x.rp.flying = append(x.rp.sent[:0], st.sent...), append(x.rp.flying[:0], st.flying...)
+	if x.rp.order != nil {
+		x.rp.order.set(&st.order)
+	}
 	if x.rp.pending == nil {
 		x.rp.pending = map[int]goingTo{}
 	}
@@ -1163,7 +1197,7 @@ func (x *explorer) add(from *xstate) bool {
 	}
 	probing := x.probe != nil && x.probe.state.Load() != probeOff
 	altNew := probing && x.probe.alt.add(x.canonical()^x.params)
-	b = x.appendMessages(x.appendPending(b, nil), nil)
+	b = x.appendOrder(x.appendMessages(x.appendPending(b, nil), nil), nil)
 	f.b = b
 	isNew := x.seen.add(maphash.Bytes(x.seed, b) ^ x.given) // a state under other params or another table is another state
 	if probing {
@@ -1438,7 +1472,8 @@ func (e *exploring) wait() ([]explored, error) {
 // instances of.
 func (v *verifier) relaxedWorld(kinds []*MachineDecl) world {
 	w := v.among(kinds)
-	u := &unrolling{v: w, q: searchQuery(len(kinds)), kinds: kinds, relaxed: true}
+	u := w.unrolling(searchQuery(len(kinds)))
+	u.relaxed = true
 	u.gs = []*globals{w.initialWorld(u)}
 	return world{u: u, prelude: w.prelude(kinds), where: kindNames(kinds)}
 }

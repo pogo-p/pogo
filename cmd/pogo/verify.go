@@ -279,13 +279,6 @@ func searchReport(w io.Writer, r *p.VerifyResult) {
 		default:
 			fmt.Fprintf(w, "     NOT REPLAYED, the trace may be wrong: %s\n", c.Unplayed)
 		}
-		if c.Overtakes != "" {
-			look := "pogo check -x on a test looks for one"
-			if strings.HasPrefix(c.What, "invariant ") {
-				look = "pogo check doesn't look at invariants, so state it in an assert or a spec, then run pogo check -x on a test"
-			}
-			fmt.Fprintf(w, "     NOT IN P'S ORDER, no run takes these steps: %s. Another run may break it: %s\n", c.Overtakes, look)
-		}
 		if printed {
 			fmt.Fprintf(w, "     the same steps as for %s above\n", r.Counterexamples[first].At.String())
 			continue

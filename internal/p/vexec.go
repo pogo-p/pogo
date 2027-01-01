@@ -519,6 +519,7 @@ type pick struct {
 	at       Pos
 	term, pc term
 	made     *MachineDecl // at a new, the kind it makes
+	count    term         // and the next label's count there
 	arg      term         // and its start's argument, when the payload has that sort
 }
 
@@ -1989,7 +1990,7 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 		if e.M != nil { // through an interface, any machine
 			x.q.assume(implies(st.pc, kindIs(r, e.M)))
 			pk := &x.q.picks[len(x.q.picks)-1]
-			pk.made = e.M
+			pk.made, pk.count = e.M, st.g.count
 			if t := x.v.s.entryArg(e.M.Start); t != nil && len(args) == 1 && args[0] != nil && x.sortOf(args[0]) == x.v.s.of(t, e.Pos) {
 				pk.arg = vals[0]
 			}

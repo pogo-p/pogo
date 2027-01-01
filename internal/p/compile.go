@@ -248,7 +248,7 @@ func (c *compiler) whole(e Expr, to int) {
 		c.emit(instr{op: opNew, pos: e.Pos, x: c.payload(e.Payload), stmt: &ExprStmt{X: e.Payload}})
 		if c.mode == proving {
 			c.do(nil, func(m *machine, fr *frame) {
-				made := m.r.replay.create(m.r, e, m.out.ev.payload)
+				made := m.r.replay.create(m, e, m.out.ev.payload)
 				m.out = outgoing{}
 				if to >= 0 {
 					fr.locals[to] = made

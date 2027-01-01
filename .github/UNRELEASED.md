@@ -24,6 +24,9 @@ such as an install script, has none.
   asserts about one weren't proved, and some were refuted with a trace that no run has.
 - `pogo verify`: a trace to a broken invariant passes the asserts of its last step. It could stop at a failing assert, with the note
   `the last one fails before the invariant can`, where another run breaks the invariant or none does.
+- `pogo verify`: a replayed counterexample takes the messages to a machine in the order that P delivers them, whoever sent them. One
+  that didn't was shown, sometimes with the note `NOT IN P'S ORDER` (`Overtakes` in JSON); the search goes on for a run that breaks the
+  rule instead.
 
 ## Docs
 

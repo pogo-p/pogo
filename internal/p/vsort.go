@@ -27,6 +27,7 @@ const (
 	sortM     = "|M|"                        // machine references
 	sortMs    = "(Array " + sortM + " Bool)" // sets of them
 	sortInt   = "Int"
+	sortReal  = "Real"
 	sortStr   = "String"
 	sortFloat = "(_ FloatingPoint 11 53)" // P's float is a double
 	sortLabel = "|Label|"                 // a sent event or goto: target, action, count
@@ -72,6 +73,7 @@ type sorts struct {
 	lowers   map[Stmt]Stmt       // statements with their calls that may wait taken out
 	temps    int                 // temporaries lowering made
 	mods     map[modKey]modified // what statements may change
+	sent     []string            // the events that the program sends, once there is an unrolling
 	recasts  map[*PureDecl]bool
 	used     interned[string]    // sortAny and sortNull, once used
 	foreign  interned[string]    // the foreign types used

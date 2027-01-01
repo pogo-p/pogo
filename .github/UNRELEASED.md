@@ -39,4 +39,7 @@ such as an install script, has none.
 
 ## Docs
 
+- Three examples of Go code with its model in P: an HTTP server, an event queue and a cache library, in
+  [examples](../examples/README.md#go-code-with-its-model-in-p).
+
 ## Chores

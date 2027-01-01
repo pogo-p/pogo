@@ -48,7 +48,7 @@ func TestLintHelp(t *testing.T) {
 // a rule that never breaks keeps them going.
 func TestVerifyStopsBeatenWorlds(t *testing.T) {
 	args := append(vset("timeout=1s", "machines=3", "depth=4", "explore=0", "search-timeout=1m"), "-f", "json")
-	runVariants(t, example(t, "shop"), []variant{
+	runVariants(t, example(t, "p/shop"), []variant{
 		{"both break", "b.charges <= 1;", "b.charges < 1;", args, 1, `"Reached":[4,4,-1]`},
 		{"one holds", "invariant chargedOnce", "invariant idle: forall (b: Bank) :: b.charges < 100;\ninvariant chargedOnce",
 			args, 1, `"Reached":[4,4,4]`},
@@ -57,7 +57,7 @@ func TestVerifyStopsBeatenWorlds(t *testing.T) {
 
 // TestVerifyReplaysNew: pogo confirms the quick start's trace, in which the shop makes the bank.
 func TestVerifyReplaysNew(t *testing.T) {
-	runVariants(t, example(t, "shop"), []variant{
+	runVariants(t, example(t, "p/shop"), []variant{
 		{"shop", "", "", vset("timeout=1s", "machines=2", "depth=4", "explore=0"), 1, "replayed: the interpreter runs these steps"},
 	})
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -9,12 +10,12 @@ import (
 	"testing"
 )
 
-// example is the program in examples/p/name, its files as one.
-func example(t *testing.T, name string) string {
+// example is the program in the directory dir of examples, its files as one.
+func example(t *testing.T, dir string) string {
 	t.Helper()
-	files, err := filepath.Glob("../../examples/p/" + name + "/*.p")
+	files, err := filepath.Glob("../../examples/" + dir + "/*.p")
 	if err != nil || len(files) == 0 {
-		t.Fatalf("%s: no program (%v)", name, err)
+		t.Fatalf("%s: no program (%v)", dir, err)
 	}
 	var src strings.Builder
 	for _, f := range files {
@@ -25,6 +26,46 @@ func example(t *testing.T, name string) string {
 		src.Write(b)
 	}
 	return src.String()
+}
+
+// TestCodeExamples: the models of the Go examples are proven, and fail without what examples/README.md says to take out.
+func TestCodeExamples(t *testing.T) {
+	checkout, events, cache := example(t, "checkout/model"), example(t, "events/model"), example(t, "cache/model")
+	all := []string{"check", "-x"}
+	const proven = "proven: every schedule"
+	runVariants(t, checkout, []variant{
+		{"checkout", "", "", all, 0, proven},
+		{"no key for the provider", "if (!charged) {", "if (true) {", all, 1, "the customer paid twice"},
+	})
+	const retry, done = "      if (failed && e.tries < maxTries) { send queue, eRetry, e; }\n", "      send queue, eDone, e;\n"
+	runVariants(t, events, []variant{
+		{"events", "", "", all, 0, proven},
+		{"done before retry", retry + done, done + retry, all, 1, "handled before an earlier one"},
+		{"no busy accounts", "if (!(e.account in busy)) {", "if (true) {", all, 1, "BUG  oneAccount"}, // of either rule, whichever the search finds first
+		{"no retry", retry, "", all, 1, "BUG  oneAccount"},
+	})
+	const invalidate = "      has = false;\n      loading = 0;\n"
+	runVariants(t, cache, []variant{
+		{"cache", "", "", all, 0, proven},
+		{"the load stays", invalidate, "      has = false;\n", all, 1, "returned the old value"},
+		{"an old load is kept", "if (loading == l.load) {", "if (true) {", all, 1, "returned the old value"},
+	})
+}
+
+// TestCodeExamplesGo: the tests of the Go examples pass, which are modules of their own.
+func TestCodeExamplesGo(t *testing.T) {
+	for _, dir := range []string{"cache", "events", "checkout"} {
+		t.Run(dir, func(t *testing.T) {
+			if dir == "checkout" && testing.Short() {
+				t.Skip("builds the example's dependencies")
+			}
+			cmd := exec.CommandContext(t.Context(), "go", "test", "./...")
+			cmd.Dir = "../../examples/" + dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("%v\n%s", err, out)
+			}
+		})
+	}
 }
 
 // TestEditorPattern: the VS Code extension finds the place and the message in what pogo prints.
@@ -65,7 +106,7 @@ func TestDocsExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shop, lock, payment, seat := example(t, "shop"), example(t, "lock"), example(t, "payment"), example(t, "seat")
+	shop, lock, payment, seat := example(t, "p/shop"), example(t, "p/lock"), example(t, "p/payment"), example(t, "p/seat")
 	if !strings.Contains(string(quick), "```c\n"+shop+"```") {
 		t.Error("the quick start's program isn't examples/p/shop/shop.p")
 	}

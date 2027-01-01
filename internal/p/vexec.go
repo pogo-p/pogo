@@ -21,6 +21,7 @@ type globals struct {
 	spec              map[*MachineDecl]term
 	svars             map[*MachineDecl]map[string]term
 	sent, recv, count term
+	known, past       term // where a rule uses before (else nil), of sorts sortKnown and sortPast
 }
 
 func (g *globals) clone() *globals {
@@ -113,6 +114,7 @@ type query struct {
 	deeper  []*deepRun      // runs to come of recursion deeper than the proof follows
 	deepIn  string          // while such a run is encoded, why what it checks can fail
 	consts  constants       // what near looks up, made once the encoding is done
+	labels  []term          // a search's: all that may have been sent before the step; nil: any may have
 }
 
 // maxTerm and maxQuery bound an encoding: past them a term has been copied into itself, and verify stops with an
@@ -396,18 +398,20 @@ type sstate struct {
 	// posted: this step sent to another machine (nil: it hasn't). The receiver may run before what follows, which
 	// the atomic step doesn't model, so no spec may observe anything after it.
 	posted term
+	knows  term // the labels sent before what the running machine sends next, committed to g.known; nil where no rule uses before
 }
 
 func (s *sstate) clone(pc term) *sstate {
 	return &sstate{g: s.g.clone(), run: s.run, mstate: s.mstate, mfields: maps.Clone(s.mfields), locals: maps.Clone(s.locals),
-		lsort: s.lsort, bound: maps.Clone(s.bound), pc: pc, posted: s.posted}
+		lsort: s.lsort, bound: maps.Clone(s.bound), pc: pc, posted: s.posted, knows: s.knows}
 }
 
-// running is machine this, of kind m, and its variables as its handler began.
+// running is machine this, of kind m, and its variables and sstate.knows as its handler began.
 type running struct {
 	m      *MachineDecl
 	this   term
 	loaded map[string]term
+	knew   term
 }
 
 // fieldsAt is variable f of every machine of kind m, with what the running handler wrote.
@@ -577,6 +581,13 @@ func (x *exec) merge(states []*sstate) *sstate {
 	g.sent = pick(sortLabels, "sent", func(s *sstate) term { return s.g.sent })
 	g.recv = pick(sortLabels, "recv", func(s *sstate) term { return s.g.recv })
 	g.count = pick(sortInt, "count", func(s *sstate) term { return s.g.count })
+	if g.known != nil {
+		g.known = pick(sortKnown, "known", func(s *sstate) term { return s.g.known })
+		g.past = pick(sortPast, "past", func(s *sstate) term { return s.g.past })
+	}
+	if out.knows != nil {
+		out.knows = pick(sortLabels, "knows", func(s *sstate) term { return s.knows })
+	}
 	for _, sp := range x.v.s.specs() { // in order, as every map here: the same query text on every run
 		g.spec[sp] = pick(sym("S", sp.Name), "spec", func(s *sstate) term { return s.g.spec[sp] })
 		for _, f := range slices.Sorted(maps.Keys(g.svars[sp])) {
@@ -996,6 +1007,7 @@ func (x *exec) label(st *sstate, to, act term) term {
 	x.sends = append(x.sends, l)
 	st.g.sent = x.q.define(sortLabels, "sent", store(st.g.sent, l, smtTrue))
 	st.g.count = x.q.define(sortInt, "count", plus(st.g.count, 1))
+	x.posts(st, l)
 	return l
 }
 
@@ -1424,6 +1436,7 @@ func (x *exec) havoc(st *sstate, mod modified) *sstate {
 				head.g.svars[sp][f] = field(sp, f)
 			}
 		}
+		x.forgets(st, head)
 	}
 	return head
 }
@@ -1510,6 +1523,7 @@ func (x *exec) framed(from, to *sstate, mod modified, pos Pos) {
 	}
 	same(to.mstate == from.mstate || mod.state, "the state")
 	same(to.g.sent == from.g.sent && to.g.count == from.g.count && to.posted == from.posted || mod.sends, "what is sent")
+	same(to.g.known == from.g.known && to.g.past == from.g.past && to.knows == from.knows || mod.sends, "what was sent before what")
 	same(to.g.recv == from.g.recv, "what is received")
 	for _, sp := range x.v.s.specs() {
 		vars := sp == x.self || maps.Equal(to.g.svars[sp], from.g.svars[sp])
@@ -1995,6 +2009,7 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 				pk.arg = vals[0]
 			}
 		}
+		x.makes(st, r)
 		return r
 	case *QuantExpr:
 		return x.quant(st, e)
@@ -2025,6 +2040,8 @@ func (x *exec) expr1(st *sstate, e Expr) term {
 		return x.v.started(st.g, x.expr(st, e.X))
 	case *WaitingExpr:
 		return x.waitsIn(st, e)
+	case *BeforeExpr:
+		return x.before(st, e)
 	}
 	panic(unsupported(e.pos(), "this expression"))
 }
@@ -2772,7 +2789,11 @@ func (x *exec) anything(st *sstate) *sstate {
 // ones are from then too: with that event among them cvc5 loses proofs.
 func (x *exec) network(n *sstate) term {
 	a := boundVar("a")
-	return and(x.v.sanity(n.g.sent, n.g.count, x.pre.recv), forall(a, sortLabel, implies(sel(x.pre.sent, a), sel(n.g.sent, a))))
+	t := and(x.v.sanity(n.g.sent, n.g.count, x.pre.recv), forall(a, sortLabel, implies(sel(x.pre.sent, a), sel(n.g.sent, a))), orderly(n.g))
+	if n.knows != nil {
+		t = and(t, forall(a, sortLabel, implies(sel(n.knows, a), sel(n.g.sent, a))))
+	}
+	return t
 }
 
 // keepNetwork assumes n's network stays sane after code that changed it as mod says.

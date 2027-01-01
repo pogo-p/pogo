@@ -1161,6 +1161,15 @@ func (c *checker) exprAt(e Expr) *ty {
 			panic(errAt(e.EventAt, "unknown event %s", e.Event))
 		}
 		return tyBool
+	case *BeforeExpr:
+		c.proofOnly(e.Pos, "before")
+		c.event(e.X)
+		if t := c.expr(e.Y); t.kind == kEvent {
+			e.Event = true
+		} else if !assignable(tyMach, t) {
+			c.mismatch(e.Y.pos(), t, tyMach)
+		}
+		return tyBool
 	}
 	panic(errAt(e.pos(), "unknown expression"))
 }

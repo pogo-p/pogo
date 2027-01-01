@@ -63,6 +63,7 @@ invariant askOrGrant: forall (e: eGrant, f: eAsk) :: inflight e && inflight f ==
 | `c is Holding`, `s.owner` | the state that c is in, a variable of machine s |
 | `inflight e`, `sent e`, `e targets c` | event e is on its way, was ever sent, goes to c |
 | `waiting c`, `waiting c for eAnswer` | machine c is in a `receive`, in one with a case for that event |
+| `e before f`, `e before c` | event e is on its way, and was sent before f, on its way too, or before all that machine c sends from now on |
 | `forall (e: event) :: ...` | for every event of any kind, and for every `goto` whose `entry` still has to run |
 | `e.client` | a field of e's payload. Give the event named fields, one too: `event eAnswer: (n: int);` |
 | `pure server(): Server;` | a value that never changes, the same for all |
@@ -85,7 +86,7 @@ invariant askOrGrant: forall (e: eGrant, f: eAsk) :: inflight e && inflight f ==
 | `verified` | done, if you ran it without `--dev` |
 | `COUNTEREXAMPLE` with `replayed` or `explored` | a real bug: tell it as a story, as for a trace of `pogo check` |
 | `COUNTEREXAMPLE` with `NOT REPLAYED` | go through the steps by hand first |
-| `NOT INDUCTIVE`, as a message is taken before one sent earlier | the rule rests on the order of messages, which a proof doesn't know: wait for an answer between two sends |
+| `NOT INDUCTIVE`, as a message is taken before one sent earlier | the rule rests on the order of messages: say it, as `forall (y: eTwo) :: inflight y && !b().one ==> exists (x: eOne) :: x targets b() && x before y`. If the order goes by way of other machines, say the same of each message between, and of each machine that has taken one, with `x before c` |
 | `NOT INDUCTIVE` | one step breaks the rule from the state under `before`. Say why that state can't happen, as a new invariant |
 | `unknown` with a `hint` | add the fact, if it is true |
 | `unknown`, and no `before` state for the rule | run it with `--set verify.machines=3`: pogo looks for one among 2 machines, and a server with two clients is 3 |

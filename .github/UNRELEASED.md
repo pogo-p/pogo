@@ -11,6 +11,8 @@ such as an install script, has none.
 - `pogo check`: takes about 5% less time, up to 15% where the program has many small sets and maps.
 - `pogo check`: an exhaustive search of a program with pure functions that have no body starts sooner: listing their values takes about
   half the time.
+- `pogo verify`: `e before f` in a rule says that message `e` was sent before `f`, and `e before m` that it was sent before all that machine
+  `m` sends from now on, by way of other machines too. A proof then knows that a machine takes what was sent first.
 
 ## Bug fixes
 

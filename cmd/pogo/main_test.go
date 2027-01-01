@@ -2098,7 +2098,8 @@ invariant low: forall (s: Server) :: s.n < 5;
 }
 
 // TestVerifyOrder: neither search has a trace that takes a message before one that P gives the machine first, but each has one where the
-// earlier one may be passed over, or may come later: deferred, ignored, not of the receive, or sent for no reason before it.
+// earlier one may be passed over, or may come later: deferred, ignored, not of the receive, or sent for no reason before it. The same where
+// a rule uses before, as the search then starts from what that says.
 func TestVerifyOrder(t *testing.T) {
 	const src = `event eOne; event eTwo; event eGo; event eAsk;
 pure b(): B;
@@ -2115,7 +2116,12 @@ invariant toC: forall (e: event, m: machine) :: inflight e && e targets m && e i
 	const takes = "on eOne do { one = true; } on eTwo do { assert one; } ignore eGo;"
 	const waits = "defer eOne, eTwo, halt; on eGo do { receive { case eTwo: { assert one; } %s } }"
 	const nulls = "%s on null do { assume exists (a: A) :: a.done; goto T; } ignore eGo; } state T { " + takes
-	for by, args := range map[string][]string{"explored": {"depth=1"}, "solved": {"depth=6", "explore=0"}} {
+	const before = "before"
+	for by, args := range map[string][]string{"explored": {"depth=1"}, "solved": {"depth=6", "explore=0"}, before: {"depth=6", "explore=0"}} {
+		src := src
+		if by == before {
+			src += "invariant other: forall (e: event) :: !(e before e);\n"
+		}
 		for _, c := range []struct {
 			name, a, c, b string
 			fails         bool
@@ -2141,13 +2147,62 @@ invariant toC: forall (e: event, m: machine) :: inflight e && e targets m && e i
 			t.Run(by+", "+c.name, func(t *testing.T) {
 				t.Parallel()
 				f := filepath.Join(t.TempDir(), "order.p")
-				write(t, f, fmt.Sprintf(src, c.a, c.c, c.b))
-				out := pogo(t, 1, append(vset(append([]string{"strategy=search", "machines=3", "search-timeout=1m"}, args...)...), f)...)
+				text, machines := fmt.Sprintf(src, c.a, c.c, c.b), "machines=3"
+				if by == before && c.c == "" && !strings.Contains(c.a, ask) { // a world with an idle C takes the solver a minute
+					text, machines = strings.Replace(text, " && c() != default(C)", "", 1), "machines=2"
+				}
+				write(t, f, text)
+				out := pogo(t, 1, append(vset(append([]string{"strategy=search", machines, "search-timeout=1m"}, args...)...), f)...)
 				if strings.Contains(out, "assertion breaks") != c.fails || strings.Contains(out, "gave up") {
 					t.Errorf("fails, want %v: %s", c.fails, out)
 				}
 			})
 		}
+	}
+}
+
+// TestVerifyBefore: a rule with before has a proof of what rests on the order of messages. Sent the other way round there is a trace, and
+// without the link by way of C a step that prints the order it starts from.
+func TestVerifyBefore(t *testing.T) {
+	const src = `event eOne; event eTwo; event eAsk;
+pure b(): B;
+pure c(): C;
+axiom b() != default(B) && c() != default(C);
+machine A { start state S { entry { send b(), eOne; send c(), eAsk; } } }
+machine C { start state S { on eAsk do { send b(), eTwo; } } }
+machine B { var one: bool; start state S { on eOne do { one = true; } on eTwo do { assert one; } } }
+init-condition forall (x: B) :: !x.one;
+invariant toB: forall (e: event, m: machine) :: inflight e && e targets m && (e is eOne || e is eTwo) ==> m == b();
+invariant toC: forall (e: event, m: machine) :: inflight e && e targets m && e is eAsk ==> m == c();
+invariant asks: forall (y: eAsk) :: inflight y && !b().one ==> exists (x: eOne) :: x targets b() && x before y;
+invariant first: forall (y: eTwo) :: inflight y && !b().one ==> exists (x: eOne) :: x targets b() && x before y;
+`
+	const sends, swapped = "send b(), eOne; send c(), eAsk;", "send c(), eAsk; send b(), eOne;"
+	const first = "exists (x: eOne) :: x targets b() && x before y;"
+	for _, c := range []struct {
+		name  string
+		edits []string // old, new, ...
+		code  int
+		want  []string
+	}{
+		{"proved", nil, 0, []string{"verified"}},
+		{"sent the other way round", []string{sends, swapped}, 1,
+			[]string{"assertion breaks after 5 steps", "invariant first breaks after 3 steps", "replayed: the interpreter runs these steps"}},
+		{"a link missing", []string{sends, swapped, "invariant asks: forall (y: eAsk) :: inflight y && !b().one ==> " + first + "\n", "",
+			"inflight y && !b().one ==> " + first, "!(exists (x: eOne) :: x before y);"}, 1,
+			[]string{"NOT INDUCTIVE", "invariant first breaks in C.S on eAsk", "(before eAsk to C(", "replayed: the interpreter runs these steps"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := filepath.Join(t.TempDir(), "before.p")
+			write(t, f, strings.NewReplacer(c.edits...).Replace(src))
+			out := pogo(t, c.code, append(vset("timeout=5s", "machines=3", "messages=2", "depth=5"), f)...)
+			for _, want := range c.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("no %q: %s", want, out)
+				}
+			}
+		})
 	}
 }
 

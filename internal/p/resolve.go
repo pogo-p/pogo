@@ -581,6 +581,9 @@ func (rs *resolver) exprAt(e Expr) {
 		rs.expr(e.X)
 	case *WaitingExpr:
 		rs.expr(e.X)
+	case *BeforeExpr:
+		rs.prog.ordered = true
+		rs.exprs(e.X, e.Y)
 	case *NewExpr:
 		if rs.inSpec() {
 			panic(errAt(e.Pos, "a spec can't create machines"))

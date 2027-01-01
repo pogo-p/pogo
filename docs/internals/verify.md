@@ -40,6 +40,8 @@ invariants, and `requires`/`ensures` on foreign functions. It adds:
 
 - `started m`: m's start entry ran, for machines nothing sends back into their start state.
 - `waiting m`: m is in a `receive`; `waiting m for eX`: in one with a case for eX.
+- `e before f`, `e before m`: message e is on its way, and was sent before f, on its way too, or before all that machine m sends from now
+  on ([order of messages](#order-of-messages)).
 - In a `foreach`'s invariants, `visited`, the elements (a map's keys) its iterations have done, the whole collection
   once it ends, and `old(x)`, x as the loop began (where no variable or function has those names).
 - `m in s` with m a `machine` and s a set (or map) of one machine kind, which P rejects, to say its members are that
@@ -207,6 +209,7 @@ them for any program: pure functions without a body stand for its code. They are
 | [once.p](../../testdata/pogo/reductions/once.p) | Failures ruled out once | Commands that each check some failures, and take it that the others don't happen, show together that no run fails or breaks a rule, if none rests on itself by way of others |
 | [loop.p](../../testdata/pogo/reductions/loop.p) | Limited unrolling | What holds after the iterations followed, and in every state that the invariants allow after more, holds after the loop, where the last iteration followed ends in such a state |
 | [order.p](../../testdata/pogo/reductions/order.p) | Order of messages | Steps taken whole are those of a run of P, which may go on with another machine at each send, exactly where the steps and messages have times by which each step takes what the inbox has first |
+| [before.p](../../testdata/pogo/reductions/before.p) | Order of messages, in a proof | No run of P has a machine take a message, or the null event, while one that it wouldn't pass over waits, and was sent before that, or before all that the machine sends next |
 
 The other rows have no such rule: they order or store work, ask a question once, or leave out assumptions, which only makes a
 proof harder.
@@ -221,6 +224,8 @@ the Go code does what the P says. The P leaves out:
   searches do where a trace needs it;
 - in `order.p`, how the explicit search works out from the steps which messages came first, without times: `TestRandomOrders` compares
   both searches with P's inboxes on random programs;
+- in `before.p`, that a proof, whose steps are whole handlers, has the same messages sent before the same ones as a run with the sends of
+  several handlers mixed: each machine's own sends and takes say it. `TestRandomBefore` compares it with runs of random programs;
 - halting, in `apart.p` and `forget.p`: the inbox of a machine that halted differs between the two orders, and no code reads it;
 - how pogo works out what no iteration of a loop changes, in `loop.p`;
 - cycles: `first.p` is about rules that a state breaks, and nothing here is about liveness;
@@ -409,9 +414,10 @@ of replayed.
 
 ### Order of messages
 
-To a proof the messages on their way are in no order. P puts each in its receiver's inbox when it is sent, and gives a machine the
-first one that its state doesn't defer. Both searches begin without that order, as most traces don't need it. Once a replayed trace takes
-a message before one that P gives the machine first, it is dropped, and that world is searched again with the order kept.
+To a proof the messages on their way are in no order, unless a rule uses `before` (below). P puts each in its receiver's inbox when it is
+sent, and gives a machine the first one that its state doesn't defer. Both searches begin without that order, as most traces don't need
+it. Once a replayed trace takes a message before one that P gives the machine first, it is dropped, and that world is searched again with
+the order kept.
 
 A step of a trace is a whole handler, but in a run of P another machine may go on at each send. So the second of two steps may have sent its
 message before the first one did. What the steps do say:
@@ -422,6 +428,16 @@ message before the first one did. What the steps do say:
 The explicit search keeps, as a part of the state, which messages in flight came before which by these two. The unrolling gives each
 message and each step a time that keeps to them. A world searched with the order has more states, so it may end sooner at a limit. A
 trace that couldn't be replayed isn't looked at for its order.
+
+`before` in a rule is the first of these two alone, which each step adds to without a look at the others. Where a rule uses it, the state
+has two more parts: for each machine the messages sent before all that it sends from now on, and for each message those sent before it. A
+send gives the message what its machine has, and adds the message to that. A machine that takes a message adds it and what it has. The
+bookkeeping says that all of these were sent.
+
+Each step that takes a message then assumes that none to the same machine, sent before it, still waits, unless the machine passes it over:
+its state defers it, or its `receive` has no case for it. For the null event, which comes at the end of the inbox, none that the machine
+has may wait. So do the checks that no event comes unhandled, and each step of the unrolling, which takes longer for it: 60 seconds
+instead of 6 for the 6 steps of 3 machines in one test. The explicit search can't evaluate `before` and leaves such rules to the solver. A state before an induction step prints the order too: `eOne to B(2) (before eTwo to B(2))`.
 
 ## The contradiction check
 

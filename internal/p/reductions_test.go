@@ -85,6 +85,13 @@ func TestVerifyReductions(t *testing.T) {
 			{"a message passed over that counts", "flying(taken, i, w) && !passes(i, w) ==>", "flying(taken, i, w) ==>"},
 			{"messages taken in any order", "flying(taken, i, w) && !passes(i, w) ==>", "false ==>"},
 		},
+		"before.p": {
+			{"a message sent before itself", "past[t] = all;\n        all += (t);", "all += (t);\n        past[t] = all;"},
+			{"messages taken in any order", "&& !passes(t, w) ==> m <= w", "&& false ==> m <= w"},
+			{"the null event before a message", "if (nothing(inbox, t)) {", "if (true) {"},
+			{"a message passed over that counts", "target(w) == who(t) && !passes(t, w) ==> w in taken", "target(w) == who(t) ==> w in taken"},
+			{"another machine's that counts", "w in prior && target(w) == who(t) &&", "w in prior &&"},
+		},
 	} {
 		text, err := os.ReadFile(filepath.Join(testdataRoot, "pogo/reductions", file)) //nolint:gosec // the repo's own programs
 		if err != nil {

@@ -498,6 +498,7 @@ var words = map[string]string{
 	"targets":     "e targets m: e was sent to m",
 	"started":     "started m: the entry of m's start state has run",
 	"waiting":     "waiting m: m is in a receive; waiting m for eX: in one that takes eX",
+	"before":      "e before f: e is in flight, and was sent before f, in flight too; e before m: before all that m sends from now on",
 	"pure":        "pure: a function without side effects, for proofs and code; without a body, any function of that type",
 	"axiom":       "axiom: taken as true without a proof",
 	"prove":       "prove goals using premises except others: prove each goal for every step, taking the premises as true",

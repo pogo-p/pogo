@@ -68,6 +68,7 @@ type replaying struct {
 	flying  []message
 	order   *arrivals                                     // what is sure of the order the messages in flight were sent in; nil: not kept
 	early   bool                                          // with order, that a step took a message before one that P takes first
+	causes  *arrivals                                     // of that order, what before says in a rule; nil: not kept
 	pending map[int]goingTo                               // by machine ID
 	count   int64                                         // the step's next label's action count
 	fault   string                                        // the program's failure that stopped the last step
@@ -111,9 +112,8 @@ func (rp *replaying) send(from, to int, ev event) {
 	msg := message{to, ev, rp.count}
 	rp.count++
 	rp.sent, rp.flying = append(rp.sent, msg), append(rp.flying, msg)
-	if rp.order != nil {
-		rp.order.sent(from, msg)
-	}
+	rp.order.sent(from, msg)
+	rp.causes.sent(from, msg)
 }
 
 // land takes flying[at] off the network for m, about to react to it.
@@ -171,6 +171,7 @@ func (rp *replaying) create(by *machine, e *NewExpr, payload Value) Value {
 	}
 	rp.news[mv.ID] = true
 	rp.order.made(by.id, mv.ID)
+	rp.causes.made(by.id, mv.ID)
 	rp.pending[mv.ID] = goingTo{start.s, payload} // the model's start may take another
 	for _, m := range slices.Concat(r.machines, r.monitors) {
 		for i, v := range m.vars {
@@ -340,6 +341,11 @@ func (u *unrolling) replay(s *smt.Solver, kinds []*MachineDecl, hs []int, labels
 		return nil, why, nil
 	}
 	rp.sent, rp.flying, rp.pending, rp.order = model.sent, model.flying, model.pending, u.v.arrivals(len(model.flying), len(r.machines))
+	if u.v.prog.ordered {
+		if rp.causes = u.v.arrivals(len(model.flying), len(r.machines)); model.known != nil {
+			rp.causes.before, rp.causes.known = model.before, model.known
+		}
+	}
 	if unstarted != nil {
 		_, bug, why := r.startSpecs()
 		if bug != nil {
@@ -499,11 +505,13 @@ type modelState struct {
 	sent, flying []message
 	pending      map[int]goingTo
 	count        int64
+	before       [][]int64 // the order of flying, as in arrivals; nil: none is known
+	known        [][]int64
 }
 
 // model reads rs as P values, the world's machines numbered as p does.
 func (rs *rawState) model(p printer, kinds []*MachineDecl) *modelState {
-	ms := &modelState{names: rs.names, waits: rs.waits, pending: map[int]goingTo{}, count: p.int(rs.count)}
+	ms := &modelState{names: rs.names, waits: rs.waits, pending: map[int]goingTo{}, count: p.int(rs.count), known: rs.known}
 	for n, m := range rs.decls {
 		name, _ := p.ctors[bare(rs.vals[n][0].Atom)].val.(StrV)
 		ms.states = append(ms.states, m.StateByName[string(name)])
@@ -518,7 +526,7 @@ func (rs *rawState) model(p printer, kinds []*MachineDecl) *modelState {
 			ms.sent = append(ms.sent, msg)
 		}
 	}
-	for _, l := range rs.flying {
+	for i, l := range rs.flying {
 		to, ok := p.value(l.List[1]).(MachineV)
 		if !ok {
 			continue
@@ -532,6 +540,9 @@ func (rs *rawState) model(p printer, kinds []*MachineDecl) *modelState {
 			ms.pending[to.ID] = goingTo{kinds[to.ID-1].StateByName[strings.TrimPrefix(string(name), "goto ")], arg}
 		} else if msg, ok := p.labelMessage(l); ok {
 			ms.flying = append(ms.flying, msg)
+			if rs.before != nil {
+				ms.before = append(ms.before, rs.before[i])
+			}
 		}
 	}
 	return ms

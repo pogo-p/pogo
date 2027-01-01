@@ -213,7 +213,7 @@ func readsOthers(e Expr) bool {
 		return e.Machine != nil || e.Spec != nil || e.Event != ""
 	case *TestExpr:
 		return e.Machine == nil
-	case *TargetsExpr, *FlyingExpr, *StartedExpr, *WaitingExpr:
+	case *TargetsExpr, *FlyingExpr, *StartedExpr, *WaitingExpr, *BeforeExpr:
 		return true
 	case *IdentExpr:
 		return e.Kind == SpecRef
@@ -228,7 +228,7 @@ func readsNow(e Expr) bool {
 		return e.Machine != nil || e.Spec != nil
 	case *TestExpr:
 		return e.StateOf != nil
-	case *FlyingExpr, *StartedExpr, *WaitingExpr:
+	case *FlyingExpr, *StartedExpr, *WaitingExpr, *BeforeExpr:
 		return true
 	}
 	return false

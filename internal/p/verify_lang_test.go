@@ -98,6 +98,17 @@ Proof { prove T; prove default using T; }
 	// a machine in a receive is told from one in the same state that isn't, and which receive it is in
 	{"waiting", waitingTwice, "waiting c for eOne", "c is A"},
 	{"waiting for an event", waitingTwice, "waiting c for eOne", "waiting c for eTwo"},
+	// a machine takes what was sent first, by way of another machine too, but for what it defers or doesn't wait for
+	{"before", sentFirst, "send b(), eOne; send c(), eAsk;", "send c(), eAsk; send b(), eOne;"},
+	{"before, deferred", sentFirst, "on eOne do { one = true; }", "defer eOne;"},
+	{"before, by way of another", sentFirst, "&& e before y; // asks", "; // asks"},
+	{"before, in a receive", receivedFirst, "case eOne: { one = true; }", ""},
+	{"before, the null event", nullLast, "on eOne do { one = true; }", "defer eOne;"},
+	{"before, in a loop", loopedFirst, "send b(), eOne; /* first */", ""},
+	{"before, in a handler", loopedFirst, "e targets b() && e before this", "e targets this && e before this"},
+	{"before, of itself", beforeLaws, "!(x before x)", "x before x"},
+	{"before, transitive", beforeLaws, "x before z;", "z before x;"},
+	{"before, a machine", beforeLaws, "y before m ==>", "sent y ==>"},
 	// a variable, payload or pure result of type B holds a B or null, never an A
 	{"machine kind typing", `
 event e: (b: B);
@@ -1673,6 +1684,132 @@ init-condition forall (x: M) :: x.k == 0;
 Theorem T {
     invariant go: forall (e: eGo) :: sent e ==> e.k >= 0;
     invariant k: forall (x: M) :: x.k >= 0;
+}
+Proof { prove T; }
+`
+
+// sentFirst proves that B takes eOne before eTwo, which another machine sends it, but only when asked after eOne was sent.
+const sentFirst = `
+event eOne; event eTwo; event eAsk;
+pure b(): B;
+pure c(): C;
+axiom b() != default(B) && c() != default(C);
+machine A { start state S { entry { send b(), eOne; send c(), eAsk; } } }
+machine C { start state S { on eAsk do { send b(), eTwo; } } }
+machine B {
+    var one: bool;
+    start state S { on eOne do { one = true; } on eTwo do { assert one; } }
+}
+init-condition forall (x: B) :: !x.one;
+Theorem T {
+    invariant to_b: forall (e: event, m: machine) :: inflight e && e targets m && (e is eOne || e is eTwo) ==> m == b();
+    invariant to_c: forall (e: event, m: machine) :: inflight e && e targets m && e is eAsk ==> m == c();
+    invariant asks: forall (y: eAsk) :: inflight y && !b().one ==> exists (e: eOne) :: e targets b() && e before y; // asks
+    invariant first: forall (y: eTwo) :: inflight y && !b().one ==> exists (e: eOne) :: e targets b() && e before y;
+}
+Proof { prove T; prove default using T; }
+`
+
+// receivedFirst proves that of eOne and eTwo B's receive takes eOne.
+const receivedFirst = `
+event eOne; event eTwo;
+pure b(): B;
+axiom b() != default(B);
+machine A { start state S { entry { send b(), eOne; send b(), eTwo; } } }
+machine B {
+    var one: bool;
+    start state S { entry { receive { case eOne: { one = true; } case eTwo: { assert one; } } } defer eOne, eTwo; }
+}
+init-condition forall (x: B) :: !x.one;
+Theorem T {
+    invariant to_b: forall (e: event, m: machine) :: inflight e && e targets m && (e is eOne || e is eTwo) ==> m == b();
+    invariant first: forall (y: eTwo) :: inflight y && !b().one ==> exists (e: eOne) :: e targets b() && e before y;
+}
+Proof { prove T; prove default using T; }
+`
+
+// nullLast proves that the null event comes once the machine took what it sent itself.
+const nullLast = `
+event eOne;
+machine M {
+    var one: bool;
+    start state S { entry { send this, eOne; } on eOne do { one = true; } on null do { assert one; goto T; } }
+    state T { ignore eOne; }
+}
+init-condition forall (m: M) :: !m.one;
+Theorem T { invariant first: forall (m: M) :: started m && m is S && !m.one ==> exists (e: eOne) :: e targets m && e before m; }
+Proof { prove T; prove default using T; }
+`
+
+// loopedFirst proves that what a loop sends, and what follows it, comes after what was sent before it.
+const loopedFirst = `
+event eOne; event eTwo;
+pure b(): B;
+axiom b() != default(B);
+machine A {
+    var k: int;
+    start state S {
+        entry {
+            send b(), eOne; /* first */
+            assert exists (e: eOne) :: e targets b() && e before this;
+            while (k < 3) { send b(), eTwo; k = k + 1; }
+            while (k < 5) { k = k + 1; }
+            while (k < 7) { new B(); k = k + 1; }
+            send b(), eTwo;
+            send b(), eOne;
+        }
+    }
+}
+machine B {
+    var one: bool;
+    start state S { on eOne do { one = true; } on eTwo do { assert one; } }
+}
+init-condition forall (x: B) :: !x.one;
+Theorem T {
+    invariant to_b: forall (e: event, m: machine) :: inflight e && e targets m && (e is eOne || e is eTwo) ==> m == b();
+    invariant first: forall (y: eTwo) :: inflight y && !b().one ==> exists (e: eOne) :: e targets b() && e before y;
+}
+Proof { prove T; prove default using T; }
+`
+
+// beforeLaws proves what holds of before in any program, here one that relays, waits, defers, raises, loops and halts.
+const beforeLaws = `
+event eOne: (n: int); event eTwo; event eAsk: (from: machine);
+pure b(): B;
+pure c(): C;
+axiom b() != default(B) && c() != default(C);
+machine A {
+    var k: int;
+    start state S {
+        entry {
+            send b(), eOne, (n = 1,);
+            while (k < 3) { send c(), eAsk, (from = this,); k = k + 1; }
+            receive { case eTwo: { send b(), eTwo; } }
+            send b(), halt;
+        }
+        ignore eOne, eTwo, eAsk;
+    }
+}
+machine C {
+    start state S {
+        defer eTwo;
+        on eAsk do (q: (from: machine)) { send b(), eTwo; if (q.from != default(machine)) { send q.from, eTwo; } }
+        on null goto T;
+        on eOne do { new A(); }
+    }
+    state T { ignore eOne, eTwo, eAsk; entry { send b(), eOne, (n = 2,); } }
+}
+machine B {
+    start state S {
+        on eOne do { send c(), eTwo; }
+        on eTwo do { raise eAsk, (from = this,); }
+        on eAsk do (q: (from: machine)) { send c(), eOne, (n = 3,); }
+    }
+}
+Theorem T {
+    invariant self: forall (x: event) :: !(x before x);
+    invariant through: forall (x: event, y: event, z: event) :: x before y && y before z ==> x before z;
+    invariant heard: forall (x: event, y: event, m: machine) :: x before y && y before m ==> x before m;
 }
 Proof { prove T; }
 `

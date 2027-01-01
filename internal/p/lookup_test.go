@@ -146,7 +146,7 @@ func TestLookupEverywhere(t *testing.T) {
 		for name, f := range a.files {
 			for i, tk := range f.toks {
 				if tk.kind != tIdent || keywords[tk.text] || builtins[tk.text] || tk.text == haltEvent || tk.text == loopOld ||
-					tk.text == loopVisited || tk.text == "started" || tk.text == "waiting" || tk.text == "for" || tk.text == "condition" || tk.text == "init" {
+					tk.text == loopVisited || tk.text == "started" || tk.text == "waiting" || tk.text == "for" || tk.text == "before" || tk.text == "condition" || tk.text == "init" {
 					continue
 				}
 				all++
@@ -198,6 +198,8 @@ func TestComplete(t *testing.T) {
 		{"s.n >= 0", "|>", "s c Once inflight forall server", "x last"},
 		{"s.n >= 0", "waiting |>", "s c", "x last"},
 		{"s.n >= 0", "waiting c for |>", "eReq eDone.", ""},
+		{"s.n >= 0", "s |>", "before targets", ""},
+		{"s.n >= 0", "s before |>", "s c", "x last"},
 		{"!Once.held", "!Once.|>", "held.", ""},
 		{"e.id == 1", "e.|> == 1", "client id.", ""},
 		{"e.client is Start", "e.client is |>", "Start Free Busy Client", "x"},

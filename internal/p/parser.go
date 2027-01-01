@@ -1023,6 +1023,8 @@ func (ps *parser) postfix() Expr {
 			x = &TestExpr{Pos: pos, X: x, Name: name, NameAt: at}
 		case ps.accept("targets"):
 			x = &TargetsExpr{Pos: pos, X: x, Target: ps.postfix()}
+		case !ps.plain && ps.accept("before"): // no keyword: after an operand only a test's name could be called so
+			x = &BeforeExpr{Pos: pos, X: x, Y: ps.postfix()}
 		default:
 			return x
 		}

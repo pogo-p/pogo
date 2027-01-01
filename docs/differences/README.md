@@ -37,6 +37,7 @@ claim that doesn't hold), pogo doesn't follow it.
 | [Counterexamples](verify-counterexamples.md) | What isn't proved comes with a failing run or state |
 | [`started m`](verify-started.md) | Say that a machine ran its start entry |
 | [`waiting m`, `waiting m for eX`](verify-waiting.md) | Say that a machine is in a `receive` |
+| [`e before f`, `e before m`](verify-before.md) | Say which message was sent first, and prove what rests on that |
 | [`visited` and `old(x)` in foreach invariants](verify-foreach-visited-old.md) | Say what a loop has done so far |
 | [A machine in a set of one kind, in proofs](verify-machine-in-kind-set.md) | Say that a set's members are of one kind |
 | [Casting an event to its kind (`e as eX`)](verify-event-cast.md) | pogo accepts it, P doesn't |

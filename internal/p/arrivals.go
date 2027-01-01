@@ -38,6 +38,9 @@ func (a *arrivals) set(b *arrivals) {
 
 // sent notes that machine from sent msg, the last in flight.
 func (a *arrivals) sent(from int, msg message) {
+	if a == nil {
+		return
+	}
 	past := a.known[from-1]
 	if k := slices.Index(a.events, msg.ev.name); k >= 0 {
 		past = union(past, a.since[(msg.to-1)*len(a.events)+k])
@@ -96,7 +99,11 @@ func (a *arrivals) each(do func(l []int64) []int64) {
 }
 
 // made notes that machine by created machine id, which runs only now.
-func (a *arrivals) made(by, id int) { a.known[id-1] = union(a.known[id-1], a.known[by-1]) }
+func (a *arrivals) made(by, id int) {
+	if a != nil {
+		a.known[id-1] = union(a.known[id-1], a.known[by-1])
+	}
+}
 
 func union(a, b []int64) []int64 {
 	out := slices.Clip(a)
@@ -126,6 +133,9 @@ func behind(flying []message, id int, sent []int64, passes func(ev string) bool)
 
 // arrives notes that m, between steps, takes flying[at], or with at takesNull the null event, and whether P gives it another one first.
 func (rp *replaying) arrives(m *machine, at int) {
+	if rp.causes != nil {
+		rp.causes.took(m.id, at, rp.flying, func(string) bool { return true }) // that the others to it come later isn't what before says
+	}
 	if rp.order == nil {
 		return
 	}
@@ -273,14 +283,8 @@ func (u *unrolling) inOrder(i int) []string {
 		if c.wait == nil && c.ev == nullEvent {
 			nulls = append(nulls, chosen(i, h))
 		}
-		for _, ev := range append(u.v.s.events(), haltEvent) {
-			switch t := c.s.on(ev); {
-			case c.wait != nil && ev != haltEvent && !c.wait.always(ev): // halt stops a machine in a receive too
-				other := not(c.wait.awaits(sel(g.fields[c.m][waitField], who), ev))
-				passes = append(passes, func(w term) term { return and(chosen(i, h), isEvent(w, ev), other) })
-			case c.wait == nil && t != nil && t.Kind == Defer:
-				passes = append(passes, func(w term) term { return and(chosen(i, h), isEvent(w, ev)) })
-			}
+		for _, left := range u.v.leaves(g, c.handler, who) {
+			passes = append(passes, func(w term) term { return and(chosen(i, h), left(w)) })
 		}
 	}
 	null := q.define("Bool", "null", or(nulls...))

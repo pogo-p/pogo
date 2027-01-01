@@ -111,6 +111,13 @@ type WaitingExpr struct {
 	EventAt Pos
 }
 
+// BeforeExpr is `e before x`: e is in flight, and was sent before x, an event in flight, or before all that x, a machine, sends from now on.
+type BeforeExpr struct {
+	Pos
+	X, Y  Expr
+	Event bool // Y is an event; set by typecheck
+}
+
 // AssumeStmt is `assume cond[, msg];`: verification takes cond as given from here on.
 type AssumeStmt struct {
 	Pos
@@ -123,4 +130,5 @@ func (*TargetsExpr) expr() {}
 func (*FlyingExpr) expr()  {}
 func (*StartedExpr) expr() {}
 func (*WaitingExpr) expr() {}
+func (*BeforeExpr) expr()  {}
 func (*AssumeStmt) stmt()  {}

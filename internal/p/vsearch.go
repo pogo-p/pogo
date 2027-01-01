@@ -326,7 +326,7 @@ func (v *verifier) preludeOf(kinds []*MachineDecl, sets []int, pures []string, a
 // unrolling is an empty one in v's world. Searches run side by side, so what they read of the program is worked out here, before.
 func (v *verifier) unrolling(q *query) *unrolling {
 	if v.s.sent == nil {
-		v.s.sent = slices.DeleteFunc(append(v.s.events(), haltEvent), func(ev string) bool { return !v.sends(ev) })
+		v.s.sent = slices.DeleteFunc(v.s.events(), func(ev string) bool { return !v.sends(ev) })
 	}
 	return &unrolling{v: v, q: q, kinds: v.kinds}
 }
@@ -448,6 +448,8 @@ func (v *verifier) initialWorld(u *unrolling) *globals {
 	q.assume(eq(g.recv, noLabels))
 	q.assume(eq(g.sent, sent))
 	g.count = intLit(int64(len(u.kinds)))
+	q.labels = u.sent
+	v.unordered(q, g)
 	var quants []int // the init conditions a relaxed world leaves out: their quantifiers are over more than its machines and abstract types
 	for i, e := range v.prog.Proofs.Inits {
 		if scratch := (&query{name: q.name}); !v.onAbstract(e) && quantified(scratch, v.holds(scratch, g, e)) {
@@ -766,6 +768,7 @@ func held(t *ty) *ty {
 // assertions as targets, and where its handlers end (query.ended).
 func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, term) {
 	q := u.q
+	q.labels = u.sent
 	l := q.fresh(sortLabel, "label")
 	c := q.fresh(sortInt, "step")
 	u.labels, u.choices = append(u.labels, l), append(u.choices, c)
@@ -818,10 +821,11 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 			s, ev := h.s, h.ev
 			chosen := eq(c, intLit(int64(i)))
 			i++
+			q.assume(implies(chosen, v.firstTaken(q, pre, h, l, r)))
 			hn, on := len(q.hyps), len(q.obs)
 			var t took
 			if h.halt || h.wait == nil && ev != "" && s.on(ev).Kind == Ignore {
-				t.post, t.ends = dropping(pre, m, l, r, h.wait != nil), smtTrue
+				t.post, t.ends = v.dropping(q, pre, m, l, r, h.wait != nil), smtTrue
 				if h.halt {
 					t.halts = []term{smtTrue}
 				}
@@ -908,6 +912,10 @@ func (v *verifier) transition(u *unrolling, pre *globals) (*globals, []target, t
 	}
 	next.sent = pick(sortLabels, "sent", func(g *globals) term { return g.sent })
 	next.recv = pick(sortLabels, "recv", func(g *globals) term { return g.recv })
+	if pre.known != nil {
+		next.known = pick(sortKnown, "known", func(g *globals) term { return g.known })
+		next.past = pick(sortPast, "past", func(g *globals) term { return g.past })
+	}
 	// Each step's labels count from where the last step's could have reached, so labels of different steps have
 	// different concrete counts.
 	next.count = plus(pre.count, len(sent))
@@ -1294,12 +1302,16 @@ func (v *verifier) inductive(n, k int, st stuckStep) *unrolling {
 			q.assume(implies(not(eq(a, b)), not(eq(countOf(a), countOf(b)))))
 		}
 	}
+	q.labels = ls
+	w.someOrder(q, pre)
 	w.assumeAll(q, pre, st.c.premises, premiseBefore)
 	w.assumeAll(q, pre, st.c.goals, goalBefore)
 	w.bounded(q, pre, nil, false)
 	h, l := st.h, ls[0]
 	q.assume(h.guard(pre, l, ls))
-	t := w.take(q, pre, h, l, q.define(sortM, "this", targetOf(l)), nil, false)
+	this := q.define(sortM, "this", targetOf(l))
+	q.assume(w.firstTaken(q, pre, h, l, this))
+	t := w.take(q, pre, h, l, this, nil, false)
 	if t.post == nil {
 		return nil
 	}
@@ -1671,6 +1683,8 @@ type rawState struct {
 	vals         [][]smt.Sexp // per decl: its state, then each variable
 	waits        [][]string   // per machine: the events its receive takes; nil for one in none
 	sent, flying []smt.Sexp   // in the order sent
+	before       [][]int64    // before an induction step, where rules use before: for each of flying, the counts of those sent before
+	known        [][]int64    // likewise, and for each machine those sent before all that it sends from now on
 }
 
 func (u *unrolling) rawState(s *smt.Solver, g *globals, kinds []*MachineDecl) (*rawState, error) {
@@ -1709,7 +1723,10 @@ func (u *unrolling) rawState(s *smt.Solver, g *globals, kinds []*MachineDecl) (*
 	}
 	slices.SortFunc(rs.sent, func(a, b smt.Sexp) int { return cmp.Compare(printer{}.count(a), printer{}.count(b)) })
 	rs.flying = slices.DeleteFunc(slices.Clone(rs.sent), func(l smt.Sexp) bool { return recv[l.String()] })
-	return rs, nil
+	if u.induction && g.known != nil && g == u.gs[0] {
+		err = u.readOrder(s, g, rs, len(kinds))
+	}
+	return rs, err
 }
 
 const waitingMark = ", waiting" // after the state of a machine in a receive, in a trace
@@ -1734,7 +1751,7 @@ func (rs *rawState) lines(p printer) (map[string]string, []string) {
 	var flying []string
 	for _, l := range rs.flying {
 		if msg := p.message(l); msg != "" {
-			flying = append(flying, msg)
+			flying = append(flying, msg+rs.sentBefore(p, l))
 		}
 	}
 	return out, flying

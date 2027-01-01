@@ -99,6 +99,30 @@ func (c *compiler) proof1(e Expr) valueOf {
 			fs := m.r.machines[mv.ID-1].frames
 			return BoolV(e.Event == "" || fs[len(fs)-1].waitsFor(e.Event))
 		}
+	case *BeforeExpr:
+		x, y := c.expr(e.X), c.expr(e.Y)
+		return func(m *machine, fr *frame) Value {
+			rp := m.r.replay
+			if rp.causes == nil {
+				return nil
+			}
+			a, ok := x(m, fr).(labelV)
+			if !ok || !a.flying {
+				return BoolV(false)
+			}
+			var sent []int64
+			switch y := y(m, fr).(type) {
+			case labelV:
+				if i := slices.IndexFunc(rp.flying, y.msg.is); i >= 0 {
+					sent = rp.causes.before[i]
+				}
+			case MachineV:
+				if y.ID <= len(rp.causes.known) {
+					sent = rp.causes.known[y.ID-1]
+				}
+			}
+			return BoolV(slices.Contains(sent, a.msg.n))
+		}
 	}
 	return nil
 }
@@ -576,6 +600,8 @@ func onlySent(e *QuantExpr, name string) bool {
 		case *FlyingExpr:
 			id, ok := x.X.(*IdentExpr)
 			return ok && id.Name == name
+		case *BeforeExpr:
+			return isBound(x.X, name) || isBound(x.Y, name)
 		}
 		return false
 	}
@@ -600,6 +626,10 @@ func ofGoto(x Expr, name string) int {
 	switch x := x.(type) {
 	case *TestExpr:
 		if isBound(x.X, name) && x.Event != "" {
+			return -1
+		}
+	case *BeforeExpr:
+		if isBound(x.X, name) || isBound(x.Y, name) {
 			return -1
 		}
 	case *UnaryExpr:

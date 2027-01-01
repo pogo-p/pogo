@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,7 +103,13 @@ func newOrdProgram(seed uint64, small bool) *ordProgram {
 	return prog
 }
 
-func (prog *ordProgram) source(rules [][ordMachines]int) string {
+// ordRule is a rule in pogo's syntax, and whether a run breaks it.
+type ordRule struct {
+	text   string
+	broken bool
+}
+
+func (prog *ordProgram) source(rules []ordRule) string {
 	var b strings.Builder
 	for ev := range ordEvents {
 		fmt.Fprintf(&b, "event e%d;\n", ev)
@@ -131,7 +138,8 @@ func (prog *ordProgram) source(rules [][ordMachines]int) string {
 		b.WriteString(" }\n")
 	}
 	for m, d := range prog {
-		fmt.Fprintf(&b, "pure to%d(): M%d;\naxiom to%d() != default(M%d);\nmachine M%d {\n  var seen: int;\n", m, m, m, m, m)
+		fmt.Fprintf(&b, "pure to%d(): M%d;\naxiom to%d() != default(M%d);\naxiom forall (m: M%d) :: m == to%d();\nmachine M%d {\n  var seen: int;\n",
+			m, m, m, m, m, m, m)
 		for s, st := range d.states {
 			if s == 0 {
 				b.WriteString("  start state S {\n    entry {")
@@ -158,24 +166,35 @@ func (prog *ordProgram) source(rules [][ordMachines]int) string {
 		}
 		fmt.Fprintf(&b, "}\ninit-condition forall (m: M%d) :: m.seen == 0;\n", m)
 	}
-	var names []string
+	var proofs strings.Builder
 	for i, r := range rules {
-		fmt.Fprintf(&b, "invariant r%d: !(to0().seen == %d && to1().seen == %d && to2().seen == %d);\n", i, r[0], r[1], r[2])
-		names = append(names, fmt.Sprintf("r%d", i))
+		fmt.Fprintf(&b, "invariant r%d: %s;\n", i, r.text)
+		fmt.Fprintf(&proofs, " prove r%d;", i) // each on its own
 	}
-	fmt.Fprintf(&b, "Proof { prove %s; }\n", strings.Join(names, ", "))
-	return b.String()
+	return b.String() + "Proof {" + proofs.String() + " }\n"
 }
 
 // ordConfig is a state of the reference. Its parts aren't changed in place.
 type ordConfig struct {
-	ms [ordMachines]ordMachine
+	ms     [ordMachines]ordMachine
+	traced bool // its messages tell which were sent before which
+	over   bool // and there are more than they can tell
 }
+
+// ordMessage is an event in an inbox; traced, past are the messages sent before it, each a bit, its own being id.
+type ordMessage struct {
+	ev       int8
+	id, past uint64
+}
+
+const ordSends = 64 / ordMachines // the most messages of a machine that can be told apart
 
 type ordMachine struct {
 	started, moved bool // moved: in the second state
 	seen           int
-	inbox          []int8
+	inbox          []ordMessage
+	posted         int      // traced, how many messages it sent
+	knows          uint64   // and those sent before its next one
 	todo           *ordBody // what is left of its handler; nil between two
 	waiting        bool
 	steps          int // the steps of verify it took, an ignored event's too
@@ -192,10 +211,10 @@ func (prog *ordProgram) in(id int, m *ordMachine) *ordState {
 // next calls to with each place in the inbox of machine id, which is m, that it may take now, and -1 for the null event.
 func (prog *ordProgram) next(id int, m *ordMachine, inOrder bool, to func(at int)) {
 	st := prog.in(id, m)
-	for i, ev := range m.inbox {
-		how := st.on[ev].how
+	for i, msg := range m.inbox {
+		how := st.on[msg.ev].how
 		if m.waiting {
-			if _, ok := m.todo.waits[ev]; !ok {
+			if _, ok := m.todo.waits[msg.ev]; !ok {
 				continue
 			}
 			how = p.Do
@@ -212,11 +231,12 @@ func (prog *ordProgram) next(id int, m *ordMachine, inOrder bool, to func(at int
 }
 
 // reach is what the machines can have taken together between handlers, as rules name it, and the most steps of a run: with P's inboxes,
-// or inOrder false, each handler at once and any message next. ok is false past limit states.
-func (prog *ordProgram) reach(inOrder bool, limit int) (got map[[ordMachines]int]bool, steps int, ok bool) {
+// or inOrder false, each handler at once and any message next. It calls visit, if given, with each state between handlers. ok is false
+// past limit states.
+func (prog *ordProgram) reach(inOrder bool, limit int, visit func(*ordConfig)) (got map[[ordMachines]int]bool, steps int, ok bool) {
 	got = map[[ordMachines]int]bool{}
 	seen := map[string]bool{}
-	todo := []ordConfig{{}}
+	todo := []ordConfig{{traced: visit != nil}}
 	push := func(c ordConfig) {
 		if k := fmt.Sprintf("%+v", c.key()); !seen[k] {
 			seen[k] = true
@@ -228,6 +248,9 @@ func (prog *ordProgram) reach(inOrder bool, limit int) (got map[[ordMachines]int
 			return nil, 0, false
 		}
 		c := todo[len(todo)-1]
+		if c.over {
+			return nil, 0, false
+		}
 		todo = todo[:len(todo)-1]
 		var took [ordMachines]int
 		between, all := true, 0
@@ -237,7 +260,9 @@ func (prog *ordProgram) reach(inOrder bool, limit int) (got map[[ordMachines]int
 			all += m.steps
 		}
 		if between {
-			got[took], steps = true, max(steps, all)
+			if got[took], steps = true, max(steps, all); visit != nil {
+				visit(&c)
+			}
 		}
 		for id := range c.ms {
 			m := c.ms[id]
@@ -273,7 +298,8 @@ func (prog *ordProgram) reach(inOrder bool, limit int) (got map[[ordMachines]int
 						run(*st.null)
 						return
 					}
-					ev := m.inbox[at]
+					ev := m.inbox[at].ev
+					m.knows |= m.inbox[at].past | m.inbox[at].id
 					m.inbox = slices.Delete(slices.Clone(m.inbox), at, at+1)
 					if m.waiting {
 						m.seen = m.seen*8 + int(ev) + 1
@@ -304,8 +330,15 @@ func (c *ordConfig) send(id int) bool {
 		s := b.sends[0]
 		b.sends = b.sends[1:]
 		m.todo = &b
+		msg := ordMessage{ev: s.ev}
+		if c.traced {
+			msg.id, msg.past = 1<<(id*ordSends+m.posted), m.knows
+			m.knows |= msg.id
+			m.posted++
+			c.over = m.posted == ordSends
+		}
 		to := &c.ms[s.to]
-		to.inbox = append(slices.Clip(to.inbox), s.ev)
+		to.inbox = append(slices.Clip(to.inbox), msg)
 		return true
 	case b.waits != nil:
 		m.waiting = true
@@ -317,7 +350,7 @@ func (c *ordConfig) send(id int) bool {
 
 func (c *ordConfig) key() (out []any) {
 	for _, m := range c.ms {
-		out = append(out, m.started, m.moved, m.seen, m.inbox, m.waiting, m.steps)
+		out = append(out, m.started, m.moved, m.seen, m.inbox, m.waiting, m.steps, m.knows)
 		if m.todo != nil {
 			out = append(out, *m.todo)
 		}
@@ -389,53 +422,163 @@ Theorem T {
 func TestRandomOrders(t *testing.T) {
 	t.Run("explored", func(t *testing.T) {
 		t.Parallel()
-		ordersAgree(t, *randomOrders, false, 100, p.VerifyOptions{Explore: 1 << 20})
+		ordersAgree(t, *randomOrders, false, 100, p.VerifyOptions{Explore: 1 << 20}, tookRules)
 	})
 	t.Run("solved", func(t *testing.T) {
 		t.Parallel()
-		ordersAgree(t, *randomOrders/3, true, ordSolved, p.VerifyOptions{})
+		ordersAgree(t, *randomOrders/3, true, ordSolved, p.VerifyOptions{}, tookRules)
 	})
 }
 
-// ordersAgree runs the search of o on n programs in which the order matters, of up to most steps.
-func ordersAgree(t *testing.T, n int, small bool, most int, o p.VerifyOptions) {
+// TestRandomBefore: the solver's search has a trace to just the rules with before that a run with P's inboxes breaks, and a proof has
+// none of those.
+func TestRandomBefore(t *testing.T) {
+	ordersAgree(t, *randomOrders, true, ordSolved, p.VerifyOptions{}, beforeRules)
+}
+
+// some picks up to most of rules that a run breaks, and of those that none does.
+func some(seed uint64, rules []ordRule, most int) (out []ordRule) {
+	pick := rand.New(rand.NewPCG(seed, 12)) //nolint:gosec // a test's
+	slices.SortFunc(rules, func(a, b ordRule) int { return strings.Compare(a.text, b.text) })
+	pick.Shuffle(len(rules), func(i, j int) { rules[i], rules[j] = rules[j], rules[i] })
+	for _, broken := range []bool{true, false} {
+		n := 0
+		for _, r := range rules {
+			if r.broken == broken && n < most {
+				out = append(out, r)
+				n++
+			}
+		}
+	}
+	return out
+}
+
+// tookRules are rules on what prog's machines took, and the most steps of a run; none where P's order makes no difference.
+func tookRules(t *testing.T, prog *ordProgram, seed uint64) ([]ordRule, int) {
 	t.Helper()
-	told := 0
+	right, steps, ok := prog.reach(true, 20000, nil)
+	if !ok {
+		return nil, 0
+	}
+	all, _, ok := prog.reach(false, 20000, nil)
+	if !ok || len(all) == len(right) {
+		return nil, 0
+	}
+	for r := range right {
+		if !all[r] {
+			t.Fatalf("seed %d: %v is reached in order, but not in any", seed, r)
+		}
+	}
+	var rules []ordRule
+	for r := range all {
+		rules = append(rules, ordRule{fmt.Sprintf("!(to0().seen == %d && to1().seen == %d && to2().seen == %d)", r[0], r[1], r[2]), right[r]})
+	}
+	return some(seed, rules, 4), steps
+}
+
+// beforeRules are rules on which of prog's messages were sent before which, and the most steps of a run: each says something of some run.
+func beforeRules(t *testing.T, prog *ordProgram, seed uint64) ([]ordRule, int) {
+	t.Helper()
+	type rule struct {
+		ordRule
+		x, y, k, l, form int // on events ex to machine k and ey to machine l
+		told             bool
+	}
+	var rules []*rule
+	const events = ordEvents * ordEvents
+	for n := range 6 * events * ordMachines * ordMachines { // every one
+		r := &rule{form: n % 6, x: n / 6 % ordEvents, y: n / 6 / ordEvents % ordEvents, k: n / 6 / events % ordMachines, l: n / 6 / events / ordMachines}
+		if r.y > 0 && (r.form == 2 || r.form == 3) { // it has no y
+			continue
+		}
+		x, y := fmt.Sprintf("x: e%d", r.x), fmt.Sprintf("y: e%d", r.y)
+		onX, onY := fmt.Sprintf("inflight x && x targets to%d()", r.k), fmt.Sprintf("inflight y && y targets to%d()", r.l)
+		switch r.form {
+		case 0, 1:
+			r.text = fmt.Sprintf("forall (%s, %s) :: %s && %s ==> %s(x before y)", x, y, onX, onY, []string{"", "!"}[r.form])
+		case 2, 3:
+			r.text = fmt.Sprintf("forall (%s) :: %s ==> %s(x before to%d())", x, onX, []string{"", "!"}[r.form-2], r.l)
+		case 4:
+			r.text = fmt.Sprintf("forall (%s) :: %s ==> (exists (%s) :: x targets to%d() && x before y)", y, onY, x, r.k)
+		case 5: // of any other event, no goto
+			var of []string
+			for ev := range ordEvents {
+				if ev != r.x {
+					of = append(of, fmt.Sprintf("x is e%d", ev))
+				}
+			}
+			r.text = fmt.Sprintf("forall (x: event, %s) :: %s && %s && (%s) ==> x before y", y, onX, onY, strings.Join(of, " || "))
+		}
+		rules = append(rules, r)
+	}
+	_, steps, ok := prog.reach(true, 20000, func(c *ordConfig) {
+		for _, r := range rules {
+			if r.broken {
+				continue
+			}
+			to := c.ms[r.l].inbox
+			if r.form == 2 || r.form == 3 {
+				to = []ordMessage{{past: c.ms[r.l].knows}}
+			}
+			for _, y := range to {
+				if r.form != 2 && r.form != 3 && int(y.ev) != r.y {
+					continue
+				}
+				found := false
+				for _, x := range c.ms[r.k].inbox {
+					if (int(x.ev) == r.x) == (r.form == 5) {
+						continue
+					}
+					before := y.past&x.id != 0
+					found = found || before
+					if r.form != 4 {
+						r.told = true
+						r.broken = r.broken || before == (r.form == 1 || r.form == 3)
+					}
+				}
+				if r.form == 4 {
+					r.told = true
+					r.broken = r.broken || !found
+				}
+			}
+		}
+	})
+	if !ok {
+		return nil, 0
+	}
+	var known, others []ordRule
+	for _, r := range rules {
+		switch {
+		case !r.told:
+		case r.form == 2: // the one that often has a proof with no other rule
+			known = append(known, r.ordRule)
+		default:
+			others = append(others, r.ordRule)
+		}
+	}
+	took, _ := tookRules(t, prog, seed) // what before has a proof assume of the steps leaves each of P's runs
+	return slices.Concat(some(seed, known, 2), some(seed, others, 3), took), steps
+}
+
+// ordersAgree runs the search of o on n programs that rulesOf has rules for, of up to most steps, and where the rules need a solver their proofs.
+func ordersAgree(t *testing.T, n int, small bool, most int, o p.VerifyOptions, rulesOf func(*testing.T, *ordProgram, uint64) ([]ordRule, int)) {
+	t.Helper()
+	told, broken := 0, 0
+	var proved atomic.Int32
+	t.Cleanup(func() { t.Logf("%d rules, %d of them broken by a run, %d proved", told, broken, proved.Load()) })
 	for seed := *randomOrdersFrom; n > 0; seed++ {
 		prog := newOrdProgram(seed, small)
-		right, steps, ok := prog.reach(true, 20000)
-		if !ok || steps > most {
-			continue
-		}
-		all, _, ok := prog.reach(false, 20000)
-		if !ok {
-			continue
-		}
-		var can, cannot [][ordMachines]int
-		for r := range all {
-			if right[r] {
-				can = append(can, r)
-			} else {
-				cannot = append(cannot, r)
-			}
-		}
-		for r := range right {
-			if !all[r] {
-				t.Fatalf("seed %d: %v is reached in order, but not in any", seed, r)
-			}
-		}
-		if len(cannot) == 0 {
+		rules, steps := rulesOf(t, prog, seed)
+		if len(rules) == 0 || steps > most {
 			continue
 		}
 		n--
-		pick := rand.New(rand.NewPCG(seed, 12)) //nolint:gosec // a test's
-		var rules [][ordMachines]int
-		for _, rs := range [][][ordMachines]int{can, cannot} {
-			slices.SortFunc(rs, func(a, b [ordMachines]int) int { return slices.Compare(a[:], b[:]) })
-			pick.Shuffle(len(rs), func(i, j int) { rs[i], rs[j] = rs[j], rs[i] })
-			rules = append(rules, rs[:min(len(rs), 4)]...)
-		}
 		told += len(rules)
+		for _, r := range rules {
+			if r.broken {
+				broken++
+			}
+		}
 		src, o := prog.source(rules), o
 		o.Strategy, o.Workers, o.Machines, o.Messages, o.Timeout, o.SearchTimeout, o.Unroll = p.StrategySearch, 2, ordMachines, 1, time.Second, 10*time.Second, 4
 		if o.Depth = 1; o.Explore == 0 {
@@ -449,14 +592,33 @@ func ordersAgree(t *testing.T, n int, small bool, most int, o p.VerifyOptions) {
 			}
 			for i, r := range rules {
 				traced := slices.ContainsFunc(res.Counterexamples, func(c p.Counterexample) bool { return c.What == fmt.Sprintf("invariant r%d", i) })
-				if traced && !right[r] || !traced && right[r] && len(res.Search.Unknown) == 0 {
-					t.Errorf("r%d is reached %v, a trace %v; %+v\n%s", i, right[r], traced, res.Search, src)
+				if traced && !r.broken || !traced && r.broken && len(res.Search.Unknown) == 0 {
+					t.Errorf("r%d is broken %v, a trace %v; %+v\n%s", i, r.broken, traced, res.Search, src)
+				}
+			}
+			for _, c := range res.Counterexamples {
+				if !c.Broken {
+					t.Errorf("the replay disagrees: %s: %s%s\n%s", c.What, c.Unbroken, c.Unplayed, src)
 				}
 			}
 			if len(res.Search.Unknown) > 0 {
 				t.Logf("the solver gave up: %v", res.Search.Unknown)
 			}
+			if o.Explore > 0 {
+				return
+			}
+			o.Strategy, o.Timeout = p.StrategyProof, 500*time.Millisecond
+			if res, err = program(t, src).Verify(t.Context(), o); err != nil {
+				t.Fatalf("%v\n%s", err, src)
+			}
+			for i, r := range rules {
+				if len(res.Results[i].Failures()) > 0 {
+					continue
+				}
+				if proved.Add(1); r.broken {
+					t.Errorf("r%d is proved, though a run breaks it\n%s", i, src)
+				}
+			}
 		})
 	}
-	t.Logf("%d rules", told)
 }

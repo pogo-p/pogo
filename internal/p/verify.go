@@ -962,6 +962,9 @@ func (v *verifier) fresh(q *query) *globals {
 	g.sent = q.fresh(sortLabels, "sent")
 	g.recv = q.fresh(sortLabels, "received")
 	g.count = q.fresh(sortInt, "count")
+	if v.prog.ordered {
+		g.known, g.past = q.fresh(sortKnown, "known"), q.fresh(sortPast, "past")
+	}
 	return g
 }
 
@@ -1086,6 +1089,14 @@ func (v *verifier) sanity(sent, count, recv term) term {
 	return and(facts...)
 }
 
+// obligeSane obliges P's bookkeeping of g: its order on its own, which the solver settles sooner.
+func (v *verifier) obligeSane(q *query, g *globals, at Pos) {
+	q.oblige(v.sanity(g.sent, g.count, g.recv), "P's label bookkeeping", at, nil)
+	if t := orderly(g); t != smtTrue {
+		q.oblige(t, "P's order bookkeeping", at, nil)
+	}
+}
+
 // holds evaluates an invariant in a state.
 func (v *verifier) holds(q *query, g *globals, e Expr) term { return v.holdsOn(q, g, smtTrue, e) }
 
@@ -1203,6 +1214,7 @@ func (v *verifier) initial(c vcmd) *query {
 	} else {
 		q.assume(eq(g.sent, noLabels))
 	}
+	v.unordered(q, g)
 	for _, e := range v.prog.Proofs.Inits {
 		q.assume(v.holds(q, g, e))
 	}
@@ -1210,7 +1222,7 @@ func (v *verifier) initial(c vcmd) *query {
 	q.consistent(what+" don't contradict each other", at)
 	g, _, _ = v.startSpecs(q, g)
 	if c.dflt {
-		q.oblige(v.sanity(g.sent, g.count, g.recv), "P's label bookkeeping", Pos{}, nil)
+		v.obligeSane(q, g, Pos{})
 		v.obligeAll(q, g, c.premises, Pos{})
 	}
 	v.obligeAll(q, g, c.goals, Pos{})
@@ -1221,7 +1233,7 @@ func (v *verifier) initial(c vcmd) *query {
 // unhandled-event checks have no goals).
 func (v *verifier) before(q *query, premises, goals []*Invariant) *globals {
 	g := v.fresh(q)
-	q.assume(v.sanity(g.sent, g.count, g.recv))
+	q.assume(and(v.sanity(g.sent, g.count, g.recv), orderly(g)))
 	v.assumeAll(q, g, premises, premiseBefore)
 	v.assumeAll(q, g, goals, goalBefore)
 	return g
@@ -1249,7 +1261,9 @@ func (v *verifier) step(c vcmd, h handler, kept []*Invariant, split bool) *query
 	pre := v.before(q, c.premises, c.goals)
 	l := q.fresh(sortLabel, "label")
 	q.assume(h.guard(pre, l, nil))
-	v.after(q, c, v.take(q, pre, h, l, q.define(sortM, "this", targetOf(l)), kept, split))
+	this := q.define(sortM, "this", targetOf(l))
+	q.assume(v.firstTaken(q, pre, h, l, this))
+	v.after(q, c, v.take(q, pre, h, l, this, kept, split))
 	return q
 }
 
@@ -1261,7 +1275,7 @@ func (v *verifier) after(q *query, c vcmd, t took) {
 	}
 	v.assumeAll(q, g, c.premises, premiseAfter) // proved elsewhere for every reachable state, so assumed afterwards too
 	if c.dflt {
-		q.oblige(v.sanity(g.sent, g.count, g.recv), "P's label bookkeeping", at, nil)
+		v.obligeSane(q, g, at)
 	}
 	v.obligeAll(q, g, c.goals, at)
 }
@@ -1307,6 +1321,9 @@ func (v *verifier) take(q *query, pre *globals, h handler, l, this term, kept []
 	x := &exec{v: v, q: q, self: m, state: s, this: this, pre: pre}
 	if kept != nil { // a proof's step, its loops recorded even when they keep nothing
 		x.kept = &keep{kept, v.leavesTo(h), split}
+	}
+	if ev != "" && ev != nullEvent {
+		x.learns(st, l)
 	}
 	at := s.Pos
 	switch { // what the handler gets is typed
@@ -1357,7 +1374,10 @@ func (v *verifier) load(q *query, pre *globals, m *MachineDecl, this term) *ssta
 	for _, f := range slices.Sorted(maps.Keys(pre.fields[m])) {
 		st.mfields[f] = q.define(v.varSort(m, f), f, sel(pre.fields[m][f], this))
 	}
-	st.run = &running{m, this, maps.Clone(st.mfields)}
+	if pre.known != nil {
+		st.knows = q.define(sortLabels, "knew", sel(pre.known, this))
+	}
+	st.run = &running{m, this, maps.Clone(st.mfields), st.knows}
 	return st
 }
 
@@ -1416,6 +1436,7 @@ func (x *exec) stored(st *sstate) *globals {
 			g.fields[m][f] = st.fieldsAt(m, f)
 		}
 	}
+	g.known = st.knownAt()
 	return g
 }
 
@@ -1425,6 +1446,7 @@ func (v *verifier) unhandled(c vcmd, m *MachineDecl, s *StateDecl, ev string) *q
 	q := &query{name: c.name + " unhandled " + m.Name + "." + s.Name + " " + ev}
 	g := v.before(q, c.premises, nil)
 	l := q.fresh(sortLabel, "label")
+	q.assume(v.firstTaken(q, g, handler{m: m, s: s, ev: ev}, l, targetOf(l)))
 	q.oblige(not(enabled(g, m, s, l, isEvent(l, ev), true, nil)), neverReceives(m, s, ev), s.Pos, nil)
 	q.obs[len(q.obs)-1].hint = func() string { return v.s.onlyReceived(m, s, ev) }
 	return q
@@ -1454,16 +1476,21 @@ func (v *verifier) dropped(c vcmd, m *MachineDecl, goals []*Invariant) *query {
 		}
 	}
 	q.assume(and(inFlight(pre, l), kindIs(r, m), not(entering(pre, m, r, nil)), or(ways...)))
-	post := dropping(pre, m, l, r, v.s.receives(m))
+	post := v.dropping(q, pre, m, l, r, v.s.receives(m))
 	v.assumeAll(q, post, c.premises, premiseAfter)
 	v.obligeAll(q, post, goals, m.Pos)
 	return q
 }
 
 // dropping is pre once machine r, of kind m, took label l without running code. If it waited it halts, and waits no more.
-func dropping(pre *globals, m *MachineDecl, l, r term, waited bool) *globals {
+func (v *verifier) dropping(q *query, pre *globals, m *MachineDecl, l, r term, waited bool) *globals {
 	post := pre.clone()
 	post.recv = store(pre.recv, l, smtTrue)
+	if pre.known != nil {
+		st := &sstate{g: post, pc: smtTrue, knows: q.define(sortLabels, "knew", sel(pre.known, r))}
+		(&exec{v: v, q: q}).learns(st, l)
+		post.known = store(pre.known, r, st.knows)
+	}
 	if waited {
 		post.fields[m][waitField] = store(pre.fields[m][waitField], r, noWait(m))
 	}
@@ -1482,7 +1509,8 @@ func readsTaken(e Expr) bool {
 	inspectPure(e, func(e Expr) {
 		f, flying := e.(*FlyingExpr)
 		_, waits := e.(*WaitingExpr)
-		reads = reads || flying && !f.Sent || waits
+		_, before := e.(*BeforeExpr)
+		reads = reads || flying && !f.Sent || waits || before
 	})
 	return reads
 }
@@ -2347,6 +2375,9 @@ func (v *verifier) walkModified(s Stmt, cases bool) modified {
 	}
 	calls = func(e Expr) {
 		inspect(e, func(e Expr) {
+			if _, ok := e.(*NewExpr); ok && v.prog.ordered { // it changes what the made machine knows, which goes with the sends
+				mod.sends = true
+			}
 			if c, ok := e.(*CallExpr); ok && c.Fun != nil && c.Fun.Body != nil && !mod.calls[c.Fun] {
 				mod.calls[c.Fun] = true
 				walk(c.Fun.Body, false)
@@ -2477,6 +2508,9 @@ func inspect1(e Expr, f func(Expr), inspect func(Expr)) {
 		inspect(e.X)
 	case *WaitingExpr:
 		inspect(e.X)
+	case *BeforeExpr:
+		inspect(e.X)
+		inspect(e.Y)
 	case *NewExpr:
 		inspect(e.Payload)
 	case *LitExpr, *IdentExpr, *ThisExpr, *NondetExpr, *DefaultExpr:

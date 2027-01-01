@@ -151,7 +151,7 @@ Code may call a pure function with a body (`pure userSpa(): tSpa = (port = 22, o
 evaluates it at its arguments as an expression of code, which is what verify assumes: there the body expands where
 the call is, in the same state. So one declaration serves code and proofs, with no `fun` copy. Check can't evaluate a
 body (or one it calls) holding a proof expression (a quantifier, `sent`, `inflight`, `targets`, `started`, `waiting`,
-a state test, a variable read through a machine) or what may choose, wait or change state (a call to a `fun`, `new`,
+`before`, a state test, a variable read through a machine) or what may choose, wait or change state (a call to a `fun`, `new`,
 `$`, `choose`): calling it stops the run with "pure function X only runs in pogo verify", naming where.
 
 ## Machine-kind tests

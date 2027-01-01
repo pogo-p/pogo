@@ -156,7 +156,7 @@ func (c *completer) complete() {
 		return
 	}
 	if t := f.toks[i-1]; prev == ")" || prev == "]" || t.kind == tInt || t.kind == tIdent && !beforeOperand[prev] {
-		c.words("in", "is", "as", "to", "targets")
+		c.words("in", "is", "as", "to", "targets", "before")
 		if prev != ")" { // which may end an if's condition
 			return
 		}
@@ -167,7 +167,7 @@ func (c *completer) complete() {
 
 // beforeOperand are the words a value may follow.
 var beforeOperand = wordSet(`return assert assume print send announce raise in to as if while invariant axiom requires
-	ensures inflight sent targets started waiting foreach condition compose union module`)
+	ensures inflight sent targets started waiting before foreach condition compose union module`)
 
 // dot completes after a dot.
 func (c *completer) dot(code bool) {

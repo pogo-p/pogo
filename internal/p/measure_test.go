@@ -61,6 +61,8 @@ func TestVerifyMeasure(t *testing.T) {
 		{"a later number goes up", workedRight, "(worker().left, worker().left == 1) by (e: event) :: e is eStep", false, nil, ""},
 		{"the first goes up", workedRight, "(worker().left == 1, worker().left) by (e: event) :: e is eStep",
 			false, []string{"the first number that changes goes down"}, ""},
+		{"the second goes up as the first stays", workedRight, "(started worker(), worker().left == 1, worker().left) by (e: event) :: e is eStep",
+			false, []string{"the first number that changes goes down"}, ""},
 		{"begins again once done", workedStart + "on eStep do { left = left - 1; if (left == 0) { announce eDone; left = 3; announce eBegin; } send this, eStep; } ignore eTick;",
 			left, false, nil, ""},
 		{"by way of other states", "entry { left = 3; announce eBegin; send this, eStep; goto A; } on eStep do step; ignore eTick; } state A { entry { goto B; } on eStep do step; ignore eTick; } state B { on eStep do step; ignore eTick;",

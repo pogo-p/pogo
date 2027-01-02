@@ -2228,7 +2228,7 @@ invariant toC: forall (e: event, m: machine) :: inflight e && e targets m && e i
 }
 
 // TestVerifyBefore: a rule with before has a proof of what rests on the order of messages. Sent the other way round there is a trace, and
-// without the link by way of C a step that prints the order it starts from.
+// without the link by way of C a step that prints the order it starts from. A deferred message holds back none that came after it.
 func TestVerifyBefore(t *testing.T) {
 	const src = `event eOne; event eTwo; event eAsk;
 pure b(): B;
@@ -2252,6 +2252,7 @@ invariant first: forall (y: eTwo) :: inflight y && !b().one ==> exists (x: eOne)
 		want  []string
 	}{
 		{"proved", nil, 0, []string{"verified"}},
+		{"over a deferred one", []string{"on eOne do { one = true; }", "defer eOne;"}, 1, []string{"FAIL default", "B.S on eTwo: assertion"}},
 		{"sent the other way round", []string{sends, swapped}, 1,
 			[]string{"assertion breaks after 5 steps", "invariant first breaks after 3 steps", "replayed: the interpreter runs these steps"}},
 		{"a link missing", []string{sends, swapped, "invariant asks: forall (y: eAsk) :: inflight y && !b().one ==> " + first + "\n", "",

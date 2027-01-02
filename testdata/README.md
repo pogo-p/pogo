@@ -10,6 +10,7 @@ All of P's tutorials and regression tests, and the TLA+ examples in P, are in
     `tutorial/LICENSE.txt`).
   - `differences/`: the examples of [docs/differences](../docs/differences/README.md), which work in pogo and not in P.
   - `lint/`: analyzer fixtures (a GOPATH-style `src/` tree).
+  - `mixed/`: small programs that each use much of what verify knows, which a random test changes.
   - `reductions/`: proofs in P that what the searches leave out loses no bug
     ([which](../docs/internals/verify.md#proved-in-p)).
   - `repros/`: small programs that are hard on the solver or the search.

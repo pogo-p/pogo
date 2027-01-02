@@ -135,6 +135,7 @@ type Bug struct {
 	Trace    []string // the schedule's steps, re-run with tracing on
 	State    []string // where that left each machine
 	Internal bool     // pogo failed, not the program
+	Unbegun  bool     // no schedule could begin: the solver is missing, or no values fit the init conditions
 }
 
 // Result is one test's outcome.

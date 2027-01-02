@@ -41,6 +41,8 @@ such as an install script, has none.
   argument, whatever a `new` gives it, and nothing showed that.
 - `pogo check`: names a test of a `test param` by the parameters that differ between its tests, as in `withFix___requests_3`, and its trace
   file too. `--list` and `--format json` have them all, and `-t` takes both names.
+- `pogo check`: `--expect-bug` (`check.expect-bug`) names the tests that must find a bug, such as those of the code before its fix. They
+  pass when they do, in one line, and fail when they don't.
 
 ## Bug fixes
 

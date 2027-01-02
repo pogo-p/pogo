@@ -216,7 +216,8 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.Uint64("seed", 0, "first schedule's seed: a bug's seed replays it")
 	fs.BoolP("exhaustive", "x", false, "try every order of events instead of random ones, up to check.max-steps")
 	fs.Bool("coverage", false, "report the states each machine entered and the handlers it ran")
-	config.Bind(fs, "check.", "seed", "exhaustive", "coverage")
+	fs.String("expect-bug", "", "regexp: these tests must find a bug, such as those of the code before its fix; one that finds none fails")
+	config.Bind(fs, "check.", "seed", "exhaustive", "coverage", "expect-bug")
 	if err := fs.Parse(args); err != nil {
 		return parseExit(fs, err, args, stderr)
 	}
@@ -233,6 +234,7 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 	}
+	expect := regexp.MustCompile(cfg.Check.ExpectBug) // validated on load
 	for _, pt := range parts {
 		if missing := pt.Prog.Unimplemented(); len(missing) > 0 && !*list {
 			fmt.Fprintf(stderr, "pogo: check can't run foreign functions, give them a body in P: %s\n", strings.Join(missing, ", "))
@@ -252,7 +254,8 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	settings := cfg.CheckHash(most)
 	traces := map[string]bool{} // trace names written, lower case
 	found := model.NewOutcome(cfg.Check.Exhaustive)
-	shown := false // whether a bug's steps are
+	shown := false   // whether a bug's steps are
+	matched := false // whether a test is one of check.expect-bug
 	for pt, err := range model.Checks(parts) {
 		if err != nil { // a test's assume
 			fail(stderr, err)
@@ -265,6 +268,8 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		all++
 		names := []string{t.Name, name, short}
+		expected := cfg.Check.ExpectBug != "" && slices.ContainsFunc(names, expect.MatchString)
+		matched = matched || expected
 		if !cfg.Selected(names...) || match != nil && !slices.ContainsFunc(names, match.MatchString) {
 			found.All = false
 			continue
@@ -278,10 +283,14 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if r.Test = short; cfg.Output.Format == formatJSON {
 			r.Test = name
 		}
-		found.Add(pt, r)
+		met := expected && broken(r.Bug)
+		if !met {
+			found.Add(pt, r)
+		}
 		trace, story := "", gen.Story{}
-		full := cfg.Check.Coverage
-		if r.Bug != nil {
+		switch {
+		case met:
+		case r.Bug != nil:
 			code = max(code, exitFound)
 			if r.Bug.Internal {
 				code = exitInternal
@@ -290,14 +299,13 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if trace, err = writeTrace(cfg, r, story.TraceHead(), traces); err != nil {
 				fail(stderr, fmt.Errorf("writing trace: %w", err))
 			}
-		}
-		if r.Unchecked() {
+		case expected || r.Unchecked():
 			code = max(code, exitFound)
 		}
-		report(stdout, cfg.Output.Format, settings, r, time.Since(start), trace, pt.Prog, full)
+		report(stdout, cfg, settings, r, time.Since(start), trace, pt.Prog, expected)
 		if cfg.Output.Format != formatJSON {
 			story.WriteEnd(stdout)
-			if r.Bug != nil && story.What == "" && !shown { // the next ones are often the same bug
+			if r.Bug != nil && !met && story.What == "" && !shown { // the next ones are often the same bug
 				shown = true
 				writeSteps(stdout, r.Bug)
 			}
@@ -317,6 +325,9 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case ran == 0:
 		fmt.Fprintf(stderr, "pogo: none of the program's tests is selected (%d); --list names them\n", all)
 		return exitUsage
+	}
+	if cfg.Check.ExpectBug != "" && !matched {
+		fmt.Fprintf(stderr, "pogo: no test has a name that matches check.expect-bug, %s; --list names them\n", cfg.Check.ExpectBug)
 	}
 	if cfg.Output.Format == formatJSON { // each test's line has it all
 		return code
@@ -380,8 +391,12 @@ func loadParts(fs *pflag.FlagSet, stderr io.Writer) (*config.Config, []model.Par
 
 const formatJSON = "json" // of output.format
 
-func report(w io.Writer, format, settings string, r p.Result, took time.Duration, trace string, prog *p.Program, full bool) {
-	if format == formatJSON {
+// broken reports whether b is the program's own bug, not a test that couldn't run.
+func broken(b *p.Bug) bool { return b != nil && !b.Internal && !b.Unbegun }
+
+func report(w io.Writer, cfg *config.Config, settings string, r p.Result, took time.Duration, trace string, prog *p.Program, expected bool) {
+	full := cfg.Check.Coverage
+	if cfg.Output.Format == formatJSON {
 		if !full {
 			r.Activity, r.Receives = nil, nil
 		}
@@ -403,6 +418,7 @@ func report(w io.Writer, format, settings string, r p.Result, took time.Duration
 			Test       string              `json:"test"`
 			Schedules  int                 `json:"schedules"`
 			Bug        *bug                `json:"bug,omitempty"`
+			Expected   bool                `json:"bugExpected,omitempty"`   // check.expect-bug
 			Internal   *bug                `json:"internalError,omitempty"` // pogo failed, not the program
 			Coverage   []p.Coverage        `json:"coverage,omitempty"`
 			Exhaustive bool                `json:"exhaustive,omitempty"`
@@ -424,11 +440,21 @@ func report(w io.Writer, format, settings string, r p.Result, took time.Duration
 			Trace      string              `json:"traceFile,omitempty"`
 			Lint       []loadWarning       `json:"lint,omitempty"`
 			Settings   string              `json:"settings"` // config.CheckHash: runs compare when it matches
-		}{r.Test, r.Schedules, b, own, r.Coverage, r.Exhaustive, r.Scheduler.String(), r.TimedOut, r.Unchecked(), r.Activity, r.Receives, r.States, r.Cut, r.Complete, r.Proven(), len(prog.Proofs.Invariants), r.Reduced, r.OutOfMemory, growths(r.Growth), r.Pures, took.Seconds(), trace, lints(prog.Warnings), settings})
+		}{r.Test, r.Schedules, b, expected, own, r.Coverage, r.Exhaustive, r.Scheduler.String(), r.TimedOut, r.Unchecked(), r.Activity, r.Receives, r.States, r.Cut, r.Complete, r.Proven(), len(prog.Proofs.Invariants), r.Reduced, r.OutOfMemory, growths(r.Growth), r.Pures, took.Seconds(), trace, lints(prog.Warnings), settings})
 		return
 	}
 	took = took.Round(time.Millisecond)
 	switch {
+	case r.Unchecked():
+		fmt.Fprintf(w, "FAIL %s: stopped before one schedule ended, so nothing was checked (%s)\n", r.Test, took)
+	case expected && r.Bug == nil:
+		hint := "pogo check -x tries every order"
+		if r.Exhaustive {
+			hint = coverage(r)
+		}
+		fmt.Fprintf(w, "FAIL %s: expected a bug, but there is none in %d schedules (%s); %s\n", r.Test, r.Schedules, took, hint)
+	case expected && broken(r.Bug):
+		fmt.Fprintf(w, "ok   %s: finds a bug, as expected: %s (%s)\n", r.Test, r.Bug.Msg, took)
 	case r.Bug != nil:
 		mark, whose := "BUG ", ""
 		if r.Bug.Internal {
@@ -440,8 +466,6 @@ func report(w io.Writer, format, settings string, r p.Result, took time.Duration
 		}
 		wd, _ := os.Getwd()
 		fmt.Fprintf(w, " (%s); trace: %s\n", took, relTo(wd, trace))
-	case r.Unchecked():
-		fmt.Fprintf(w, "FAIL %s: stopped before one schedule ended, so nothing was checked (%s)\n", r.Test, took)
 	case r.Exhaustive:
 		fmt.Fprintf(w, "ok   %s: no bug in %d states, %d schedules (%s); %s\n", r.Test, r.States, r.Schedules, took,
 			coverage(r))

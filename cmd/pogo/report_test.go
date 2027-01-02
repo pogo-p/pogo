@@ -89,6 +89,34 @@ test param (shops in [1], lost in [true]) small [main=Main]: { Main };
 	})
 }
 
+// TestCheckExpectBug: a test that must find a bug passes when it does, and fails when it doesn't.
+func TestCheckExpectBug(t *testing.T) {
+	const prog = `
+param fixed: bool;
+event eRun;
+machine Main { start state S { entry { send this, eRun; } on eRun do { assert fixed || $, "broken"; } } }
+test param (fixed in [false]) old [main=Main]: { Main };
+test param (fixed in [true]) fresh [main=Main]: { Main };
+`
+	x := func(args ...string) []string { return append([]string{"check", "-x"}, args...) }
+	runVariants(t, prog, []variant{
+		{"found", "", "", x("--expect-bug", "^old"), 0, "ok   old: finds a bug, as expected: "},
+		{"found in JSON", "", "", x("--expect-bug", "^old", "-f", "json"), 0, `"bugExpected":true`},
+		{"not found", "", "", x("--expect-bug", "."), 1, "FAIL fresh: expected a bug, but there is none in 1 schedules"},
+		{"not found at random", "", "", []string{"check", "--expect-bug", "."}, 1, "pogo check -x tries every order"},
+		{"another one", "", "", x("--expect-bug", "^fresh"), 1, "BUG  old: "},
+		{"no such test", "", "", x("--expect-bug", "^nil", "-t", "fresh"), 0, "no test has a name that matches check.expect-bug, ^nil"},
+		{"not a regexp", "", "", x("--expect-bug", "("), 2, "check.expect-bug: error parsing regexp"},
+	})
+	runVariants(t, `
+event eRun;
+pure n(): int;
+init-condition n() != n();
+machine Main { start state S { entry { send this, eRun; } on eRun do { assert n() > 0; } } }
+test t [main=Main]: { Main };
+`, []variant{{"can't begin", "", "", x("--expect-bug", "."), 1, "satisfy the init conditions"}})
+}
+
 // TestCheckNoteRandom: only random schedules that find nothing end with the note about -x.
 func TestCheckNoteRandom(t *testing.T) {
 	const note = "pogo check -x tries every one"

@@ -67,6 +67,19 @@ ok   oneOrder: no bug in 7 states, 5000 schedules (8ms); proven: every schedule 
 `entered 1 of 2 states of the machines; no schedule enters M.T` means that this test never gets a machine there. After `proven` it
 can't. Otherwise the run may just not have come to it. `--coverage` lists them all.
 
+## Tests that must find a bug
+
+A test of the code before its fix, or of the fix without one of its parts, shows that the model can find the bug at all. Name such tests
+with `--expect-bug`, or `check.expect-bug` in [`.pogo.yml`](config.md), and the run fails when one of them finds nothing:
+
+```text
+$ pogo check -x --expect-bug '^old' model
+ok   old: finds a bug, as expected: model/shop.p:8:7: assertion failed: customer charged twice (1ms)
+ok   fixed: no bug in 7 states, 5000 schedules (8ms); proven: every schedule explored to its end
+```
+
+To see the steps of such a bug, run the test without the option.
+
 ## Lint
 
 `pogo lint` finds mistakes without running anything: an event the receiver never handles, a state that is never entered, a

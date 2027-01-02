@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -78,6 +79,7 @@ type Check struct {
 	SearchMemory   *uint64       `yaml:"search-memory"`    // exhaustive: MB; unset: half the memory available at start
 	Worlds         int           `yaml:"worlds"`           // tables of body-less pures listed per world; 0: all
 	PureInts       p.IntRange    `yaml:"pure-ints"`        // lo..hi the ints body-less pures take and give; unset: 0..N-1
+	ExpectBug      string        `yaml:"expect-bug"`       // regexp: the tests that must find a bug
 	Tests          Tests         `yaml:"tests"`
 }
 
@@ -372,6 +374,9 @@ func (c *Config) validate() error {
 	}
 	if ch.Workers > maxWorkers {
 		return fmt.Errorf("check.workers %d: at most %d", ch.Workers, maxWorkers)
+	}
+	if _, err := regexp.Compile(ch.ExpectBug); err != nil {
+		return fmt.Errorf("check.expect-bug: %w", err)
 	}
 	v := c.Verify
 	if min(v.Workers, v.Unroll, v.UnrollBudget, v.Depth, v.Machines, v.Messages, v.Explore, v.Initial) < 0 || v.Timeout < 0 ||

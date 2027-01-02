@@ -71,6 +71,8 @@ thing at a time, each with a `param`, so that a test can leave it out and stay s
 - **A reader that looks in several places, one after the other**: a step for each. The data can move while it is between two of them.
 - **What the bug has left behind**: a test that starts with the wrong data already there. If the fix doesn't help with that, tell the user.
 - **The fix without one of its parts**, for each part: the rule must break. If it doesn't, that part isn't needed, or a test is missing.
+  Run `pogo check -x --expect-bug '^(old|part)' .`, with a regexp for the tests that must find a bug: it exits 0 if they do and the others
+  don't.
 
 A third machine of a kind seldom finds more.
 

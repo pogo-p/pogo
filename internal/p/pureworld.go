@@ -874,12 +874,15 @@ func (r *run) fixWorld(m *machine) {
 	r.holder = nil
 	dom := r.machines[1:]
 	w := r.pures.world(r, dom)
+	unbegun := func(internal bool, why string) {
+		panic(&bugError{msg: fmt.Sprintf("%s: %s", m.decl.Pos, why), pos: m.decl.Pos, internal: internal, unbegun: true})
+	}
 	if w.err != nil {
 		if r.ctx != nil && r.ctx.Err() != nil {
 			panic(outOfTime{})
 		}
 		at, ok := errors.AsType[*Error](w.err)
-		panic(&bugError{msg: fmt.Sprintf("%s: %v", m.decl.Pos, w.err), pos: m.decl.Pos, internal: ok && at.Internal})
+		unbegun(ok && at.Internal, w.err.Error())
 	}
 	if len(w.keep) == 0 {
 		var names []string
@@ -891,9 +894,9 @@ func (r *run) fixWorld(m *machine) {
 			why += "; " + w.dropped
 		}
 		if w.pw.capped { // the tables not listed may
-			m.fail(m.decl.Pos, "none of the first %d%s%s: list more (check.worlds, 0 lists all)", len(w.pw.tables), why, nullHint(w.pw.nulls))
+			unbegun(false, fmt.Sprintf("none of the first %d%s%s: list more (check.worlds, 0 lists all)", len(w.pw.tables), why, nullHint(w.pw.nulls)))
 		}
-		m.fail(m.decl.Pos, "no%s: the proof covers no such world", why)
+		unbegun(false, "no"+why+": the proof covers no such world")
 	}
 	r.world, r.table = w.pw, w.keep[m.pick(len(w.keep))]
 	if r.tracing {

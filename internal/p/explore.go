@@ -504,11 +504,11 @@ func (prog *Program) explore(ctx context.Context, t *TestDecl, o Options) Result
 func (r *run) traced(t *TestDecl, maxSteps int, bug *bugError, lost string) *Bug {
 	r.tracing = true
 	r.execute(t, maxSteps)
-	msg, internal := "internal error: "+lost, true
+	b := bugError{msg: "internal error: " + lost, internal: true}
 	if r.bug != nil && (bug == nil || r.bug.msg == bug.msg) {
-		msg, internal = r.bug.msg, r.bug.internal
+		b = *r.bug
 	}
-	return &Bug{Msg: msg, Trace: append(r.trace, "error: "+msg), State: r.state(), Internal: internal}
+	return &Bug{Msg: b.msg, Trace: append(r.trace, "error: "+b.msg), State: r.state(), Internal: b.internal, Unbegun: b.unbegun}
 }
 
 // state is where each machine and spec is, with its variables and the events it hasn't taken.

@@ -53,6 +53,7 @@ Every key, with its default. Which one to change when: [tuning](tuning.md).
 | `workers` | 3/4 of the CPUs | |
 | `exhaustive` | false | try every schedule (`--exhaustive`) |
 | `coverage` | false | list what was never reached (`--coverage`) |
+| `expect-bug` | none | regexp: the tests that [must find a bug](check.md#tests-that-must-find-a-bug) (`--expect-bug`) |
 | `pct`, `fair-pct`, `probabilistic` | 0 | other schedulers; set at most one, above 0 |
 | `pos` | false | partial-order sampling, one more scheduler |
 | `tests.enable`, `tests.disable` | all, none | test names, such as `["tc*"]` |
@@ -106,6 +107,7 @@ defaults depend on the machine. With `--format json`, two runs with equal settin
 | `test` | the test's name |
 | `schedules` | schedules run |
 | `bug` | `msg`, and for a random search `seed`, which runs the schedule again (`--seed`) |
+| `bugExpected` | the test is one of `expect-bug`: it fails if there is no `bug` |
 | `internalError` | the same for a failure of pogo itself; the program may be fine |
 | `traceFile` | the full path of the bug's trace |
 | `scheduler` | the random search's scheduler, if not the plain one |
@@ -129,7 +131,7 @@ defaults depend on the machine. With `--format json`, two runs with equal settin
 | Code | |
 |---|---|
 | 0 | nothing found: no bug, or every rule proved |
-| 1 | a bug, a rule that isn't proved, a warning of `pogo lint` |
+| 1 | a bug, none in a test of `expect-bug`, a rule that isn't proved, a warning of `pogo lint` |
 | 2 | wrong flags or settings, files that can't be read, or nothing to run |
 | 3 | the P program has an error, or uses something the command doesn't support |
 | 4 | pogo itself failed: [please report it](https://github.com/pogo-p/pogo/issues) |

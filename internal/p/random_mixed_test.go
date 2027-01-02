@@ -23,7 +23,9 @@ var (
 )
 
 // mixedPrograms, under testdata/pogo, each mix much of what verify knows. A test runs all but turns.p, whose rules the search can follow.
-var mixedPrograms = []string{"mixed/asks.p", "mixed/jobs.p", "mixed/lock.p", "mixed/order.p", "mixed/ticks.p", "mixed/turns.p"}
+var mixedPrograms = []string{
+	"mixed/asks.p", "mixed/defers.p", "mixed/ids.p", "mixed/jobs.p", "mixed/lock.p", "mixed/news.p", "mixed/order.p", "mixed/ticks.p", "mixed/turns.p",
+}
 
 // provedPrograms are others that verify proves and the explicit search or check can run.
 var provedPrograms = []string{

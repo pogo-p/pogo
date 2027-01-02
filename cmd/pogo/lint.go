@@ -157,7 +157,7 @@ func pick(c config.Lint) ([]*analysis.Analyzer, error) {
 		names[i] = a.Name
 	}
 	for _, g := range slices.Concat(c.Enable, c.Disable) {
-		if !slices.ContainsFunc(names, func(n string) bool { return config.Matches([]string{g}, n) }) {
+		if !config.Matches([]string{g}, names...) {
 			return nil, fmt.Errorf("lint: %q matches no analyzer", g)
 		}
 	}

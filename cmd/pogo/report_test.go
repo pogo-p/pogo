@@ -68,6 +68,27 @@ func TestCheckHelp(t *testing.T) {
 	}
 }
 
+// TestCheckShortNames: check leaves out the parameters with one value, in text, and selects tests by both names.
+func TestCheckShortNames(t *testing.T) {
+	const prog = `
+param shops: int;
+param lost: bool;
+machine Main { start state S { entry { assert shops < 3 || !lost, "three shops"; } } }
+test param (shops in [2, 3], lost in [true]) orders [main=Main]: { Main };
+test param (shops in [1], lost in [true]) small [main=Main]: { Main };
+`
+	runVariants(t, prog, []variant{
+		{"only what differs", "", "", []string{"check", "-x"}, 1, "ok   orders___shops_2: no bug"},
+		{"nothing differs", "", "", []string{"check", "-x"}, 1, "ok   small: no bug"},
+		{"trace file", "", "", []string{"check", "-x"}, 1, "trace-orders___shops_3.txt"},
+		{"all in JSON", "", "", []string{"check", "-x", "-f", "json"}, 1, `"test":"orders___shops_3__lost_true"`},
+		{"all in the list", "", "", []string{"check", "--list"}, 0, "small___shops_1__lost_true"},
+		{"takes the short name", "", "", []string{"check", "-x", "-t", "^small$"}, 0, "ok   small: no bug"},
+		{"takes the full name", "", "", []string{"check", "-x", "-t", "^orders___shops_2__lost_true$"}, 0, "ok   orders___shops_2: no bug"},
+		{"globs take the short name", "", "", []string{"check", "-x", "--set", "check.tests.disable=orders___shops_3"}, 0, "ok   small: no bug"},
+	})
+}
+
 // TestCheckNoteRandom: only random schedules that find nothing end with the note about -x.
 func TestCheckNoteRandom(t *testing.T) {
 	const note = "pogo check -x tries every one"

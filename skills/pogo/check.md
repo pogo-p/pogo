@@ -15,7 +15,7 @@ It exits 1 on a bug. No P file yet? `pogo skill modeling`.
 |---|---|---|
 | `BUG` | this order of events breaks a rule | go from the bug to its fix, below |
 | `proven: every schedule explored to its end` | no order of this test has a bug | if you have never seen the rule fail, break the model on purpose once: a bug must show up |
-| `oneOrder___shops_2__lost_true` | the test `oneOrder` with the parameters `shops = 2` and `lost = true` | |
+| `oneOrder___shops_2__lost_true` | the test `oneOrder` with the parameters `shops = 2` and `lost = true`. Those that have one value in the test aren't named | |
 | `proven within limits` | the same, but the model says itself that it leaves cases out | tell the user which |
 | `1000 schedules, no bug` | none in the orders it tried | run it with `-x` |
 | `tested, not proven: ...` | the search was cut, for the reason it gives | see "It doesn't finish" |

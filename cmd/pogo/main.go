@@ -258,23 +258,26 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			fail(stderr, err)
 			return exitProgram
 		}
-		t, name := pt.Test, pt.TestName()
+		t, name, short := pt.Test, pt.TestName(), pt.ShortName()
 		if *list {
 			fmt.Fprintln(stdout, name)
 			continue
 		}
 		all++
-		if !cfg.Selected(t.Name) || match != nil && !match.MatchString(t.Name) && !match.MatchString(name) {
+		names := []string{t.Name, name, short}
+		if !cfg.Selected(names...) || match != nil && !slices.ContainsFunc(names, match.MatchString) {
 			found.All = false
 			continue
 		}
 		ran++
-		o := cfg.Options(t.Name)
+		o := cfg.Options(names...)
 		o.SearchMemory = most / 3 * 2 // of live heap: the rest is room for the GC, else it runs all the time
 		o.Activity = true
 		start := time.Now()
 		r := pt.Prog.Check(ctx, t, o)
-		r.Test = name
+		if r.Test = short; cfg.Output.Format == formatJSON {
+			r.Test = name
+		}
 		found.Add(pt, r)
 		trace, story := "", gen.Story{}
 		full := cfg.Check.Coverage

@@ -5,7 +5,7 @@
 ```sh
 pogo check                        # every test under the current directory, 1,000 schedules each
 pogo check path/to/p              # one file or directory
-pogo check --list                 # list the tests, don't run them
+pogo check --list                 # list the tests with all their parameters, run none
 pogo check --tests 'tcRaft.*'     # only the tests whose name matches
 pogo check --exhaustive           # try every schedule instead of random ones
 pogo check --coverage             # also list the states and handlers never reached
@@ -13,6 +13,9 @@ pogo check --set check.schedules=100000   # more schedules, for this run
 ```
 
 It exits 1 on a bug. Set the number of schedules and the rest for good in [`.pogo.yml`](config.md).
+
+The output names a test of a `test param` by the parameters that differ between its tests, as in `withFix___requests_3`. `--tests` takes
+that name and the full one that `--list` prints.
 
 ## When it finds a bug
 

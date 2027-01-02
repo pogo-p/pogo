@@ -39,6 +39,8 @@ such as an install script, has none.
   the real code. `pogo skill modeling` says where to start when nobody knows the cause.
 - `pogo verify`: a trace says what a machine enters a state with, as in `Client(1) enters S with null`. In a proof a machine may start with any
   argument, whatever a `new` gives it, and nothing showed that.
+- `pogo check`: names a test of a `test param` by the parameters that differ between its tests, as in `withFix___requests_3`, and its trace
+  file too. `--list` and `--format json` have them all, and `-t` takes both names.
 
 ## Bug fixes
 

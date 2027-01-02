@@ -289,6 +289,7 @@ type Bind struct {
 type TestDecl struct {
 	Pos
 	Name    string
+	Short   string // Name without the parameters that have only one value; "" if the test has none
 	Main    string
 	Asserts []string
 	Binds   []Bind

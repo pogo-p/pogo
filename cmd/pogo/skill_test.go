@@ -55,7 +55,7 @@ machine Request { start state S { entry (db: Db) { send db, eAsk, this; if (answ
 machine Main { start state S { entry { var i: int; var db: Db; db = new Db(); while (i < requests) { new Request(db); i = i + 1; } } } }
 `
 	runVariants(t, program(t, "modeling", 2)+setup, []variant{
-		{"a test for each combination", "", "", []string{"check", "-x"}, 0, "ok   withFix___requests_3__answerLost_true__fixed_true"},
+		{"a test for each combination", "", "", []string{"check", "-x"}, 0, "ok   withFix___requests_3: "},
 	})
 	pool := strings.Replace(program(t, "go", 0), "    on ePut do {", "    on eTake do { free = free - 1; }\n    on ePut do {", 1)
 	runVariants(t, "event eTake;\n"+pool, []variant{

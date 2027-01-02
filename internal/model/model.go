@@ -3,6 +3,7 @@
 package model
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -28,11 +29,16 @@ type Part struct {
 }
 
 // TestName is the test's, with the part it is of.
-func (pt Part) TestName() string {
+func (pt Part) TestName() string { return pt.named(pt.Test.Name) }
+
+// ShortName is TestName without the parameters that have only one value.
+func (pt Part) ShortName() string { return pt.named(cmp.Or(pt.Test.Short, pt.Test.Name)) }
+
+func (pt Part) named(test string) string {
 	if pt.Name == "" {
-		return pt.Test.Name
+		return test
 	}
-	return pt.Name + "." + pt.Test.Name
+	return pt.Name + "." + test
 }
 
 // Story tells a failing schedule by the Go lines, when pogo gen wrote the model.

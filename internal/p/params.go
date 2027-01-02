@@ -65,16 +65,23 @@ func (prog *Program) apply(t *TestDecl, a []int, params []Value) {
 	}
 }
 
-// instance is t with one assignment applied, named as P names it.
+// instance is t with one assignment applied. Its Name is P's.
 func (prog *Program) instance(t *TestDecl, a []int) *TestDecl {
 	c := *t
 	c.Param, c.Params = nil, slices.Clone(t.Params)
 	prog.apply(t, a, c.Params)
-	parts := make([]string, len(t.Param.Domain))
+	var all, varied []string
 	for j, d := range t.Param.Domain {
-		parts[j] = d.Name + "_" + mangle(d.Values[a[j]])
+		part := d.Name + "_" + mangle(d.Values[a[j]])
+		all = append(all, part)
+		if len(d.Values) > 1 {
+			varied = append(varied, part)
+		}
 	}
-	c.Name = t.Name + "___" + strings.Join(parts, "__")
+	c.Name, c.Short = t.Name+"___"+strings.Join(all, "__"), t.Name
+	if varied != nil {
+		c.Short += "___" + strings.Join(varied, "__")
+	}
 	return &c
 }
 

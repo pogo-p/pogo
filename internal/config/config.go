@@ -418,24 +418,26 @@ func (c *Config) abs(path string) string {
 	return filepath.Join(c.Dir, path)
 }
 
-// Selected reports whether test runs under tests.enable and tests.disable.
-func (c *Config) Selected(test string) bool {
-	return selected(c.Check.Tests.Enable, c.Check.Tests.Disable, test)
+// Selected reports whether the test with these names runs under tests.enable and tests.disable.
+func (c *Config) Selected(names ...string) bool {
+	return selected(c.Check.Tests.Enable, c.Check.Tests.Disable, names...)
 }
 
 // Selected reports whether analyzer runs under lint.enable and lint.disable.
 func (l Lint) Selected(analyzer string) bool { return selected(l.Enable, l.Disable, analyzer) }
 
-// selected: name matches an enable glob (or there are none) and no disable glob.
-func selected(enable, disable []string, name string) bool {
-	return (len(enable) == 0 || Matches(enable, name)) && !Matches(disable, name)
+// selected: one of a thing's names matches an enable glob (or there are none), and none matches a disable glob.
+func selected(enable, disable []string, names ...string) bool {
+	return (len(enable) == 0 || Matches(enable, names...)) && !Matches(disable, names...)
 }
 
-// Matches reports whether name matches one of globs.
-func Matches(globs []string, name string) bool {
+// Matches reports whether one of names matches one of globs.
+func Matches(globs []string, names ...string) bool {
 	return slices.ContainsFunc(globs, func(g string) bool {
-		ok, _ := filepath.Match(g, name)
-		return ok
+		return slices.ContainsFunc(names, func(name string) bool {
+			ok, _ := filepath.Match(g, name)
+			return ok
+		})
 	})
 }
 
@@ -488,15 +490,15 @@ func hash(settings any) string {
 // Given reports whether --set or a flag set key for this run.
 func (c *Config) Given(key string) bool { return c.flagged[key] }
 
-// Options is check's numbers for test, with the first matching tests.settings entry (in name order) applied where
-// no flag set them.
-func (c *Config) Options(test string) p.Options {
+// Options is check's numbers for the test with these names, with the first matching tests.settings entry (in name
+// order) applied where no flag set them.
+func (c *Config) Options(names ...string) p.Options {
 	sched, _ := c.Check.Scheduler() // validated on load
 	o := p.Options{Schedules: c.Check.Schedules, MaxSteps: c.Check.MaxSteps, Seed: c.Check.Seed, Workers: c.Check.Workers,
 		Exhaustive: c.Check.Exhaustive, Scheduler: sched, FailOnMaxSteps: c.Check.FailOnMaxSteps, Timeout: c.Check.Timeout,
 		Activity: c.Check.Coverage, Worlds: c.Check.Worlds, PureInts: c.Check.PureInts}
 	for _, n := range slices.Sorted(maps.Keys(c.Check.Tests.Settings)) {
-		if ok, _ := filepath.Match(n, test); ok {
+		if Matches([]string{n}, names...) {
 			t := c.Check.Tests.Settings[n]
 			if t.Schedules > 0 && !c.Given("check.schedules") {
 				o.Schedules = t.Schedules

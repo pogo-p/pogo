@@ -67,7 +67,9 @@ thing at a time, each with a `param`, so that a test can leave it out and stay s
 
 - **A step in the model that is several in the code.** A job that reads, works and writes back is three. So is a change in two places:
   for a moment only one of them is done. Steps are one only if the same lock or transaction covers them: which one is it?
-- **Two of each job at a time**, if the code lets them, and a second round of it.
+- **Two of each job at a time**, if the code lets them.
+- **More rounds**: raise each limit on rounds, tries or values once, such as from two rounds of a job to four. A fix can be proven with two
+  and fail with four.
 - **A reader that looks in several places, one after the other**: a step for each. The data can move while it is between two of them.
 - **What the bug has left behind**: a test that starts with the wrong data already there. If the fix doesn't help with that, tell the user.
 - **The fix without one of its parts**, for each part: the rule must break. If it doesn't, that part isn't needed, or a test is missing.

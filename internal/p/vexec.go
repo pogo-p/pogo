@@ -1139,10 +1139,13 @@ func (x *exec) specHandle(st *sstate, sp *MachineDecl, ev string, pay term, pos 
 	var handled []term
 	for _, s := range sp.States {
 		t := s.On[ev]
+		in := eq(st.g.spec[sp], con("s", sp.Name, s.Name))
+		if t == nil && ev != haltEvent { // the run fails there; the spec stays as it was
+			x.q.assertion(not(and(st.pc, in)), neverReceives(sp, s, ev), s.Pos)
+		}
 		if t == nil || t.Kind == Defer || t.Kind == Ignore {
 			continue
 		}
-		in := eq(st.g.spec[sp], con("s", sp.Name, s.Name))
 		handled = append(handled, in)
 		b := st.clone(and(st.pc, in))
 		inner := x.nested(sp, s, x.entering)

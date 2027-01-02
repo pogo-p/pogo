@@ -1070,14 +1070,12 @@ func nullLine(who string, s *StateDecl) string {
 // the run fails), or why the search can't go on.
 func (x *explorer) take(a action) (next bool, why string) {
 	m := x.r.machines[a.id-1]
-	unhandled := "" // the obligation a message m's state doesn't handle breaks
 	defer func() {
 		switch rec := recover().(type) {
 		case nil:
 		case *bugError: // the run ends: no next state
 			if !rec.assumed {
-				f := rec.failing()
-				x.failure = &failing{f.at, cmp.Or(unhandled, f.what)}
+				x.failure = new(rec.failing())
 			}
 		case replayStop:
 			why = string(rec)
@@ -1097,12 +1095,8 @@ func (x *explorer) take(a action) (next bool, why string) {
 	default:
 		ev := x.rp.flying[a.at].ev // restore kept from's order
 		waits := m.park == receiving
-		switch t := m.state.On[ev.name]; {
-		case waits: // actions gives only what its receive takes
-		case t != nil && t.Kind == Defer:
+		if t := m.state.On[ev.name]; !waits && t != nil && t.Kind == Defer { // of a receive, actions gives only what it takes
 			return false, ""
-		case t == nil && ev.name != haltEvent: // reacts fails on it, as P does
-			unhandled = neverReceives(m.decl, m.state, ev.name)
 		}
 		x.rp.land(m, a.at)
 		ev.payload = Copy(ev.payload) // the saved states share it

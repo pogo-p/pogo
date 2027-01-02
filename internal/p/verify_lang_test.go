@@ -944,7 +944,7 @@ spec S observes e {
     var left: int;
     start state A { on e do { left = 20; goto B, 20; } }
     state B { entry (n: int) { if (left > 0) { assert left >= 1; left = left - 1; goto C; } } ignore e; }
-    state C { entry { goto B, left; } }
+    state C { entry { goto B, left; } ignore e; }
 }
 machine M { start state A { entry { announce e; } ignore e; } }
 Proof { prove default; }
@@ -1689,8 +1689,8 @@ fun Ring(n: int) {
 }
 spec S observes eSize, eSet {
     var size: int;
-    start state Init { on eSize do (m: (n: int)) { size = m.n; goto Two; } }
-    state Two { on eSet do (m: (n: int, c: int)) { size = m.c; goto Two; } }
+    start state Init { on eSize do (m: (n: int)) { size = m.n; goto Two; } ignore eSet; }
+    state Two { on eSet do (m: (n: int, c: int)) { size = m.c; goto Two; } ignore eSize; }
 }
 machine M {
     var k: int;

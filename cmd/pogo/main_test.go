@@ -574,6 +574,32 @@ test tc [main=Main]: assert Order in { Main, A, B };
 	}
 }
 
+// TestVerifySpecHandles: a spec that sees an event its state has no handler for is no proof, as check finds the bug; one that ignores it,
+// or can't see it there, is proved.
+func TestVerifySpecHandles(t *testing.T) {
+	const src = `event eSeen;
+machine M { start state S { entry { send this, eSeen; send this, eSeen; } ignore eSeen; } }
+spec Sees observes eSeen { start state Idle { on eSeen goto Done; } state Done { } }
+pure m(): M;
+axiom forall (x: M) :: x == m();
+invariant fresh: !started m() ==> Sees is Idle;
+Proof { prove fresh; prove default using fresh; }
+test run [main=M]: assert Sees in { M };
+`
+	const fails = "Sees never receives eSeen in Done"
+	const twice = "send this, eSeen; send this, eSeen;"
+	proof, check := vset("strategy=proof"), set([]string{"check", "-x"})
+	runVariants(t, src, []variant{
+		{"fails", "", "", proof, 1, fails},
+		{"traced", "", "", vset(), 1, "COUNTEREXAMPLE"},
+		{"fails in check", "", "", check, 1, "spec Sees can't handle event eSeen in state Done"},
+		{"ignored", "state Done { }", "state Done { ignore eSeen; }", proof, 0, "\nverified: "},
+		{"ignored in check", "state Done { }", "state Done { ignore eSeen; }", check, 0, "proven"},
+		{"once", twice, "send this, eSeen;", proof, 0, "\nverified: "},
+		{"once in check", twice, "send this, eSeen;", check, 0, "proven"},
+	})
+}
+
 // TestVerifySizeofWorld: init conditions on sizeof that two nodes satisfy get no finite-world warning, though cvc5's
 // finite model finding can't decide them.
 func TestVerifySizeofWorld(t *testing.T) {
@@ -769,8 +795,8 @@ fun Ring(n: int) {
 }
 spec S observes eSize, eSet {
     var size: int;
-    start state Init { on eSize do (m: (n: int)) { size = m.n; goto Two; } }
-    state Two { on eSet do (m: (n: int, c: int)) { size = m.c; goto Two; } }
+    start state Init { on eSize do (m: (n: int)) { size = m.n; goto Two; } ignore eSet; }
+    state Two { on eSet do (m: (n: int, c: int)) { size = m.c; goto Two; } ignore eSize; }
 }
 machine M {
     var k: int;
@@ -1865,11 +1891,11 @@ test tc [main=M]: { M };
 event eX; event eY;
 spec P observes eX, eY { var c: int; var y: bool;
   start state S { on eX do { c = 0; y = false; goto A; } on eY do { c = 0; y = true; goto D; } }
-  state A { entry { c = c + 1; if (c < 30) { goto B; } goto S; } }
-  state B { entry { c = c + 1; if (c < 30) { goto C; } goto S; } }
-  state C { entry { c = c + 1; assert c < 20 || (forall (m: M) :: RULE); if (c < 30 && y) { goto D; } if (c < 30) { goto A; } goto S; } }
-  state D { entry { c = c + 1; if (c < 30) { goto E; } goto S; } }
-  state E { entry { c = c + 1; if (c < 30) { goto C; } goto S; } }
+  state A { entry { c = c + 1; if (c < 30) { goto B; } goto S; } ignore eX, eY; }
+  state B { entry { c = c + 1; if (c < 30) { goto C; } goto S; } ignore eX, eY; }
+  state C { entry { c = c + 1; assert c < 20 || (forall (m: M) :: RULE); if (c < 30 && y) { goto D; } if (c < 30) { goto A; } goto S; } ignore eX, eY; }
+  state D { entry { c = c + 1; if (c < 30) { goto E; } goto S; } ignore eX, eY; }
+  state E { entry { c = c + 1; if (c < 30) { goto C; } goto S; } ignore eX, eY; }
 }
 machine M {
   var x: int;

@@ -83,7 +83,7 @@ func TestSolvedInvariantPastAsserts(t *testing.T) {
 		"in a later step":                inv("m.i < 2; // fails", "send this, eNext;\n}\nfun next() {\nassert n > 0; // fails\ni = 2;"),
 		"before a loop":                  inv("m.i == 0; // fails", "assert n > 0; // fails\ni = 1;\nwhile (n > 5) { }"),
 		"only where the assertion fails": inv("m.i == 0;", "assert n > 0; // fails\nif (n <= 0) { i = 1; }"),
-		"in a spec's start": "event e;\nspec A observes e { var i: int; start state S { entry {\nassert i > 0; // fails\ni = 0 - i;\n} } }\n" +
+		"in a spec's start": "event e;\nspec A observes e { var i: int; start state S { entry {\nassert i > 0; // fails\ni = 0 - i;\n} ignore e; } }\n" +
 			"init-condition A.i < 9;\ninvariant kept: A.i >= 0; // fails\n" +
 			"machine M { start state S { entry { send this, e; } ignore e; } }\nProof { prove kept; prove default; }\n",
 	} {

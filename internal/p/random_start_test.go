@@ -26,7 +26,7 @@ spec First observes eEnd {
   fun up(d: int) { if (d > 0) { up(d - 1); a = a + d; } }
   fun next(): int { b = b + 1; return b; }
 }
-spec Second observes eEnd { var c: int; start state S { entry { c = c + 1; goto V; } } state V { entry { c = c * 3; } } }
+spec Second observes eEnd { var c: int; start state S { entry { c = c + 1; goto V; } ignore eEnd; } state V { entry { c = c * 3; } ignore eEnd; } }
 machine M { start state S { entry { announce eEnd; } ignore eEnd, eR; } }
 init-condition First.a == 0 && First.b == 0 && First.q == default(seq[int]) && First.s == default(set[int]) && Second.c == 0;
 invariant claim: CLAIM;

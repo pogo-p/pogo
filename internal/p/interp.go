@@ -178,7 +178,7 @@ func (m *machine) reaction(ev event, raisedAt Pos) *Trans {
 			m.breaks(raisedAt, whatRaised(m.decl.Name, ev.name, m.state.Name), "%s %s can't handle raised event %s in state %s",
 				kind, m, ev.name, m.state.Name)
 		}
-		m.fail(m.state.Pos, "%s %s can't handle event %s in state %s", kind, m, ev.name, m.state.Name)
+		m.breaks(m.state.Pos, neverReceives(m.decl, m.state, ev.name), "%s %s can't handle event %s in state %s", kind, m, ev.name, m.state.Name)
 	}
 	m.r.mark(t.part)
 	if t.Kind == Defer {

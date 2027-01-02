@@ -12,6 +12,7 @@ claim that doesn't hold), pogo doesn't follow it.
 | [Runtime failures are obligations](verify-runtime-failures.md) | A proof must rule out sends to null, missing keys and the like |
 | [A machine variable holds its own kind](verify-machine-kinds.md) | A proof must rule out an `N` in a `K` variable |
 | [Observing after a send](verify-observe-after-send.md) | A spec mustn't observe an event after a send in the same step |
+| [A spec handles what it observes](verify-spec-handles.md) | An event that a spec's state has no handler for fails |
 | [Messages taken without a handler](verify-messages-dropped.md) | An ignored event, or `halt`, doesn't stay in flight |
 | [`on null`](verify-null-event.md) | P's verifier leaves these handlers out |
 | [Unproven premises fail](verify-unproven-premises.md) | Using a lemma nothing proves fails the run |

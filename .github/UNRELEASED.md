@@ -56,6 +56,8 @@ such as an install script, has none.
 - `pogo verify`: a rule can ask what state a spec is in, as in `Served is Waiting`. It failed with `the verifier can't handle the name Served here`.
 - `pogo verify`: the search for a counterexample runs on rules that call a function inside a `forall` or `exists`. It gave up with
   `Parse Error: Symbol 'b.j.5' not declared as a variable`.
+- `pogo verify`: a spec that sees an event which its state has no handler for fails the proof, as it fails in `pogo check`. Such a program
+  was called verified. Add `ignore` for the event, or an invariant that it can't come there.
 
 ## Docs
 

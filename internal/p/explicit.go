@@ -1051,7 +1051,8 @@ func (x *explorer) describe(st *xstate, a action) string {
 	from, does := &st.ms[a.id-1], "takes"
 	switch a.at {
 	case entersState:
-		return fmt.Sprintf("%s enters %s", m, st.pending[m.id].s.Name)
+		to := st.pending[m.id]
+		return entersLine(m.String(), to.s, to.arg)
 	case takesNull:
 		return nullLine(m.String(), from.state)
 	}
@@ -1059,6 +1060,16 @@ func (x *explorer) describe(st *xstate, a action) string {
 		does = "receives"
 	}
 	return fmt.Sprintf("%s in %s %s %s", m, from.state.Name, does, evString(st.flying[a.at].ev))
+}
+
+// entersLine is a trace's line for who entering state s, with the argument that its entry takes: at the start that may be any, whatever
+// a new gives.
+func entersLine(who string, s *StateDecl, arg Value) string {
+	line := who + " enters " + s.Name
+	if s.Entry != nil && len(s.Entry.Params) > 0 {
+		line += " with " + quoted(arg)
+	}
+	return line
 }
 
 // nullLine is a trace's line for who taking the null event in state s.

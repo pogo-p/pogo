@@ -1912,6 +1912,35 @@ invariant holds: true;`})
 	}
 }
 
+// TestVerifyEntersWith: both searches say what a machine enters a state with, if the entry takes something.
+func TestVerifyEntersWith(t *testing.T) {
+	prog, err := p.Parse(p.Source{Name: "enters.p", Text: `machine M { start state S { entry (m: M) { goto T, 5; } } state T { entry (n: int) { goto U; } }
+  state U { entry { assert false; } } }
+invariant holds: true;`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, explore := range []int{0, 1000} {
+		res, err := prog.Verify(t.Context(), p.VerifyOptions{Workers: 2, Timeout: 2 * time.Second,
+			Machines: 1, Depth: 3, Messages: 1, SearchTimeout: searchTime, Explore: explore})
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(res.Counterexamples, func(x p.Counterexample) bool { return x.Induction == "" && len(x.Steps) == 4 })
+		if i < 0 {
+			t.Fatalf("explore %d: no trace: %+v", explore, res.Counterexamples)
+		}
+		var did []string
+		for _, st := range res.Counterexamples[i].Steps[1:] {
+			did = append(did, st.Action)
+		}
+		got := strings.Join(did, ", ")
+		if !strings.HasPrefix(got, "M(1) enters S with ") || !strings.HasSuffix(got, ", M(1) enters T with 5, M(1) enters U") {
+			t.Errorf("explore %d: %s", explore, got)
+		}
+	}
+}
+
 // TestVerifyReplayNew: a trace that makes a machine is replayed, but not where the model took one no run could have made
 // there: in the model all are there from the start.
 func TestVerifyReplayNew(t *testing.T) {

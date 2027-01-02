@@ -466,10 +466,7 @@ func (rp *replaying) step(m *machine, h choice, lab smt.Sexp) (why string) {
 	case h.ev == nullEvent:
 		rp.takeNull(m)
 	default:
-		want := message{m.id, event{name: h.ev, payload: Null}, rp.p.count(lab)}
-		if act := lab.List[2]; act.IsList {
-			want.ev.payload = rp.p.value(act.List[1])
-		}
+		want := message{m.id, event{name: h.ev, payload: rp.p.arg(lab)}, rp.p.count(lab)}
 		i := slices.IndexFunc(rp.flying, want.is)
 		if i < 0 {
 			return "it takes " + evString(want.ev) + ", which isn't in flight to it"
@@ -576,6 +573,14 @@ func (p printer) labelMessage(l smt.Sexp) (message, bool) {
 	}
 	ev, ok := p.ctors[bare(head.Atom)].val.(EventV)
 	return message{to.ID, event{name: string(ev), payload: arg}, p.count(l)}, ok
+}
+
+// arg is label l's payload, null without one.
+func (p printer) arg(l smt.Sexp) Value {
+	if act := l.List[2]; act.IsList {
+		return p.value(act.List[1])
+	}
+	return Null
 }
 
 // count is label l's action count.

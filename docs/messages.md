@@ -72,7 +72,7 @@ none, read the first `NOT INDUCTIVE`. The `FAIL` and `unknown` lines above them 
 | `NOT REPLAYED, the trace may be wrong` | pogo couldn't run the steps to confirm them, for example as one needs a value of a pure function that the solver didn't give | read them yourself, or look for the bug with `pogo check` |
 | `premise ... is used but no proof proves it` | something relies on an invariant that isn't proved yet | fix that invariant first |
 | `never receives eGranted in Free` | the proof can't rule out that this event arrives in this state | say who gets which event, as `toClient` does in the [lock's proof](../examples/p/lock/proof.p) |
-| `the target isn't null` | the proof can't rule out a send to nobody | say that the variable is set |
+| `the target isn't null` | the proof can't rule out a send to nobody | say that the variable is set. If it's the argument of a `new`, [send it in an event](differences/verify-unsupported.md) |
 
 ## Words
 

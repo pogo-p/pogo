@@ -37,6 +37,8 @@ such as an install script, has none.
   it, so the rule holds whatever the program does.
 - `pogo skill`: `pogo skill check` says how to see that a fix is complete: what a model that is too small leaves out, and a stress test of
   the real code. `pogo skill modeling` says where to start when nobody knows the cause.
+- `pogo verify`: a trace says what a machine enters a state with, as in `Client(1) enters S with null`. In a proof a machine may start with any
+  argument, whatever a `new` gives it, and nothing showed that.
 
 ## Bug fixes
 

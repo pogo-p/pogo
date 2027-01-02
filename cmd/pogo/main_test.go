@@ -615,6 +615,28 @@ Proof { prove default; }
 	})
 }
 
+// TestVerifyStartArgument: a proof has a machine start with any argument, and the trace says which. Sent in an event, a rule can say what it is.
+func TestVerifyStartArgument(t *testing.T) {
+	const argument = `machine Client { start state S { entry (s: Server) { send s, eHello; } } }
+machine Main { start state S { entry { new Client(new Server()); } } }
+`
+	const event = `machine Client { start state S { on eConfig do (c: (server: Server)) { send c.server, eHello; } } }
+machine Main { start state S { entry { send new Client(), eConfig, (server = new Server(),); } } }
+`
+	const src = `event eHello; event eConfig: (server: Server);
+machine Server { start state S { ignore eHello; } }
+` + argument + `invariant hellos: forall (e: eHello) :: inflight e ==> exists (s: Server) :: e targets s;
+invariant configs: forall (e: eConfig) :: inflight e ==> e.server != default(Server) && exists (c: Client) :: e targets c;
+test run [main=Main]: { Main, Client, Server };
+Proof { prove hellos, configs; prove default using hellos, configs; }
+`
+	runVariants(t, src, []variant{
+		{"holds in check", "", "", set([]string{"check", "-x"}), 0, "proven"},
+		{"argument", "", "", vset("strategy=search", "machines=1"), 1, "1. Client(1) enters S with null"},
+		{"event", argument, event, vset("strategy=proof"), 0, "\nverified: "},
+	})
+}
+
 // TestVerifySizeofWorld: init conditions on sizeof that two nodes satisfy get no finite-world warning, though cvc5's
 // finite model finding can't decide them.
 func TestVerifySizeofWorld(t *testing.T) {

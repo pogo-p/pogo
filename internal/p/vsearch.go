@@ -1587,7 +1587,7 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 			case h.wait != nil:
 				st.Action = who + " in " + h.s.Name + " receives " + p.print(lab.List[2])
 			case h.ev == "":
-				st.Action = who + " enters " + h.s.Name
+				st.Action = entersLine(who, h.s, p.arg(lab))
 			case h.ev == nullEvent:
 				st.Action = nullLine(who, h.s)
 			default:

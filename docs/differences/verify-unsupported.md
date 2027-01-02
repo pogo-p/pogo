@@ -13,6 +13,19 @@ This happens with:
 - `format`, which may give any text. A trace in which it gives another than a run does says `NOT REPLAYED`;
 - test params (any value of their type) and the order of `keys` and `values`.
 
+A proof has every machine there from the start, so a machine whose start entry takes an argument may begin with one that no `new` gives:
+
+```p
+machine Client { start state S { entry (s: Server) { send s, eHello; } } }   // fails: 1. Client(1) enters S with null
+```
+
+**What to do:** send what the machine needs in an event, and say in an invariant what the event carries:
+
+```p
+send new Client(), eConfig, (server = s,);
+invariant configs: forall (e: eConfig) :: inflight e ==> e.server != default(Server);
+```
+
 P has no invariants for `while`, so past the exact iterations pogo may know little more than what the loop's exit says.
 
 In recursion deeper than `verify.unroll`, a function's arguments may be anything, except for what its first asserts say:

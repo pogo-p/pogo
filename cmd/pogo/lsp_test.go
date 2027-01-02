@@ -86,23 +86,17 @@ func TestLSP(t *testing.T) {
 		t.Fatal(err)
 	}
 	uri := "file:///" + strings.TrimPrefix(filepath.ToSlash(file), "/") // file:///c:/dir on Windows
-	var in, out, log strings.Builder
-	for _, m := range []string{
+	said := talk(t,
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
 		fmt.Sprintf(`{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":%q,"version":1,"text":%q}}}`, uri, text),
 		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":%q},"position":{"line":3,"character":17}}}`, uri),
 		`{"jsonrpc":"2.0","id":3,"method":"shutdown"}`,
 		`{"jsonrpc":"2.0","method":"exit"}`,
-	} {
-		fmt.Fprintf(&in, "Content-Length: %d\r\n\r\n%s", len(m), m)
+	)
+	if n := strings.Count(said, "\r\n\r\n"); n != 3 || !strings.Contains(said, "spec OneAtATime observes eGranted, eRelease") {
+		t.Errorf("%d messages: %s", n, said)
 	}
-	if code := lspCmd(t.Context(), []string{"--stdio"}, strings.NewReader(in.String()), &out, &log); code != 0 || log.Len() > 0 {
-		t.Fatalf("exit %d: %s", code, log.String())
-	}
-	if n := strings.Count(out.String(), "\r\n\r\n"); n != 3 || !strings.Contains(out.String(), "spec OneAtATime observes eGranted, eRelease") {
-		t.Errorf("%d messages: %s", n, out.String())
-	}
-	var usage strings.Builder
+	var out, usage strings.Builder
 	if code := run(t.Context(), []string{"lsp", "a.p"}, &out, &usage); code != 2 || !strings.Contains(usage.String(), "an editor starts it") {
 		t.Errorf("with a file: %d %s", code, usage.String())
 	}
@@ -115,5 +109,33 @@ func usageText(t *testing.T) string {
 	t.Helper()
 	var out strings.Builder
 	run(t.Context(), []string{"help"}, &out, &out)
+	return out.String()
+}
+
+// TestLSPUnknownState: it knows a half-written spec with a measure.
+func TestLSPUnknownState(t *testing.T) {
+	const text = `event eA; measure w for W: (0); spec W observes eA { start hot state S { on eA do { goto T; } } }`
+	said := talk(t,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		fmt.Sprintf(`{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.p","version":1,"text":%q}}}`, text),
+		`{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.p"},"position":{"line":0,"character":24}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown"}`,
+		`{"jsonrpc":"2.0","method":"exit"}`,
+	)
+	if !strings.Contains(said, "spec W observes eA") {
+		t.Error(said)
+	}
+}
+
+// talk is what pogo lsp answers to an editor's messages, with nothing in its log.
+func talk(t *testing.T, messages ...string) string {
+	t.Helper()
+	var in, out, log strings.Builder
+	for _, m := range messages {
+		fmt.Fprintf(&in, "Content-Length: %d\r\n\r\n%s", len(m), m)
+	}
+	if code := lspCmd(t.Context(), []string{"--stdio"}, strings.NewReader(in.String()), &out, &log); code != 0 || log.Len() > 0 {
+		t.Fatalf("exit %d: %s", code, log.String())
+	}
 	return out.String()
 }

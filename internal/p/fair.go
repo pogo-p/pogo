@@ -740,7 +740,7 @@ func (d *MachineDecl) targets(s *StateDecl) []*StateDecl {
 			continue
 		}
 		eachStmt(f.Body, func(st Stmt) {
-			if g, ok := st.(*GotoStmt); ok {
+			if g, ok := st.(*GotoStmt); ok && g.Target != nil { // nil: an unknown state, in an editor
 				out = append(out, g.Target)
 			}
 		})

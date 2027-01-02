@@ -174,4 +174,9 @@ fun out(x: int) return (r: Lost);
 	if len(got) != 2 || !strings.HasPrefix(got[0], "expected a name") {
 		t.Errorf("%q", got)
 	}
+	// a spec with a measure may go to a state that isn't there yet
+	hot := `event eA; measure w for W: (0); spec W observes eA { start hot state S { on eA do { goto T; } } }`
+	if ps := Analyze(Source{"a.p", hot}).Problems; len(ps) != 1 || ps[0].Msg != "unknown state T in machine W" {
+		t.Errorf("%+v", ps)
+	}
 }

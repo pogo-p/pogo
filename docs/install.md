@@ -30,9 +30,9 @@ you download a release in a browser, the system may warn or refuse to run it. On
 Binaries and images are signed keylessly by the release workflow, so checking them needs no key:
 
 ```sh
-gh attestation verify pogo_0.3.0_linux_amd64.tar.gz --repo pogo-p/pogo
-gh attestation verify oci://ghcr.io/pogo-p/pogo:0.3.0 --repo pogo-p/pogo
-cosign verify ghcr.io/pogo-p/pogo:0.3.0 \
+gh attestation verify pogo_0.3.1_linux_amd64.tar.gz --repo pogo-p/pogo
+gh attestation verify oci://ghcr.io/pogo-p/pogo:0.3.1 --repo pogo-p/pogo
+cosign verify ghcr.io/pogo-p/pogo:0.3.1 \
   --certificate-identity-regexp '^https://github.com/pogo-p/pogo/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -42,7 +42,7 @@ cosign verify ghcr.io/pogo-p/pogo:0.3.0 \
 To run pogo with Docker, from your P project's directory:
 
 ```sh
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/pogo-p/pogo:0.3.0 check
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/pogo-p/pogo:0.3.1 check
 ```
 
 It runs as any user, with cvc5 at `/usr/local/bin/cvc5`. `-v "$PWD:/work"` gives it the working directory's files, and

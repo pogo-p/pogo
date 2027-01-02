@@ -1666,7 +1666,11 @@ func (u *unrolling) trace(s *smt.Solver, d int, open []target) ([]Counterexample
 		switch {
 		case played == nil:
 		case t.inv == nil && played.replay.fault == "":
-			c.Unbroken = "the interpreter runs the last step without failing there, so its encoding may be wrong"
+			if text := played.replay.text; text != "" {
+				c.Replayed, c.Unplayed = false, text
+			} else {
+				c.Unbroken = "the interpreter runs the last step without failing there, so its encoding may be wrong"
+			}
 		case t.inv == nil && strings.HasPrefix(played.replay.fault, t.at.String()+": "):
 			c.Replayed, c.Unplayed, c.Broken = true, "", true // the run fails where the trace says
 		case t.inv != nil && played.replay.fault != "":

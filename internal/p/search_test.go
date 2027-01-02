@@ -1875,6 +1875,43 @@ invariant ok: forall (m: M) :: m.x == 1;
 	}
 }
 
+// TestVerifyReplayFormat: a trace confirms only what format gives in a run, not the text that the solver made up, in both searches.
+func TestVerifyReplayFormat(t *testing.T) {
+	for _, c := range []struct {
+		name, code     string
+		broken, search bool // search: the explicit one goes past it
+	}{
+		{"a text that it gives", `assert format("{0}-{1}", 1, "a") == "1-a";`, false, true},
+		{"a text that it doesn't give", `assert format("{0}-{1}", 1, "a") != "1-a";`, true, true},
+		{"a text that is only printed", `print format("{0} {1}", this, s); assert false;`, true, false},
+		{"a text that a set gives", `s += (1); assert format("{0}", s) != "";`, false, false},
+		{"a text that a set doesn't give", `s += (1); assert format("{0}", s) == "";`, true, false},
+	} {
+		for _, explore := range []int{0, 1000} {
+			t.Run(fmt.Sprintf("%s, explore %d", c.name, explore), func(t *testing.T) {
+				t.Parallel()
+				prog, err := p.Parse(p.Source{Name: "format.p", Text: `machine Main { start state S { entry { var s: set[int]; ` + c.code + ` } } }
+invariant holds: true;`})
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := prog.Verify(t.Context(), p.VerifyOptions{Workers: 2, Timeout: 2 * time.Second,
+					Machines: 1, Depth: 2, Messages: 1, SearchTimeout: searchTime, Explore: explore})
+				if err != nil {
+					t.Fatal(err)
+				}
+				broken := slices.ContainsFunc(res.Counterexamples, func(x p.Counterexample) bool { return x.Replayed && x.Broken })
+				if broken != c.broken {
+					t.Errorf("broken %v, want %v: %+v", broken, c.broken, res.Counterexamples)
+				}
+				if explore > 0 && c.search != (len(res.Search.Unexplored) == 0) {
+					t.Errorf("unexplored %q, want none: %v", res.Search.Unexplored, c.search)
+				}
+			})
+		}
+	}
+}
+
 // TestVerifyReplayNew: a trace that makes a machine is replayed, but not where the model took one no run could have made
 // there: in the model all are there from the start.
 func TestVerifyReplayNew(t *testing.T) {

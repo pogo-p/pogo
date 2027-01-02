@@ -72,6 +72,7 @@ type replaying struct {
 	pending map[int]goingTo                               // by machine ID
 	count   int64                                         // the step's next label's action count
 	fault   string                                        // the program's failure that stopped the last step
+	text    string                                        // where format gave the last step another text than the model's
 	pick    func(n int) int                               // explicit search: which of n alternatives a choice takes, instead of the model's
 	lookup  func(name string, args []Value) (Value, bool) // a fixed world's pure functions without a body, not the model's
 	limit   *intLimit                                     // a check's world's, else nil
@@ -140,6 +141,18 @@ func (rp *replaying) choice(pos Pos) Value {
 	v := rp.made[i].v
 	rp.made = slices.Delete(rp.made, i, i+1)
 	return v
+}
+
+// formats notes where the model has another text than the run's, as its may be any. The explicit search stops at one that depends on
+// an order or on how the world numbers its machines.
+func (rp *replaying) formats(args []Value, text StrV, pos Pos) {
+	open := func(v Value) bool { return holdsCollection(v) || holdsMachine(v) }
+	if rp.pick != nil && !slices.ContainsFunc(args, open) {
+		return
+	}
+	if v := rp.choice(pos); v != Value(text) {
+		rp.text = fmt.Sprintf("format at %s gives %s", pos, quoted(text))
+	}
 }
 
 // create is the machine the model's new at e gives by. In the model that is any of the kind, as all are there from the start:
@@ -367,7 +380,7 @@ func (u *unrolling) replay(s *smt.Solver, kinds []*MachineDecl, hs []int, labels
 			return nil, "", fmt.Errorf("internal error: step %d's label targets %s", i+1, lab.List[1])
 		}
 		m := r.machines[mv.ID-1]
-		rp.made = made[i]
+		rp.made, rp.text = made[i], ""
 		if why := rp.step(m, h, lab); why != "" {
 			why = fmt.Sprintf("step %d (%s in %s): %s", i+1, m, h.s.Name, why)
 			if rp.fault != "" && i == len(labels)-1 {

@@ -664,15 +664,16 @@ func (m *machine) builtin(name string, args []Value, pos Pos) Value {
 	case builtinChoose:
 		return m.choose(args, pos)
 	case builtinFormat:
-		if m.r.replay != nil {
-			return m.r.replay.choice(pos)
-		}
 		if m.r.closed != nil && slices.ContainsFunc(args, holdsCollection) {
 			m.unclosed(pos, "it formats a set or map, whose order is open")
 		}
 		if len(args) >= 1 {
 			if s, ok := args[0].(StrV); ok {
-				return StrV(format(string(s), args[1:]))
+				text := StrV(format(string(s), args[1:]))
+				if m.r.replay != nil {
+					m.r.replay.formats(args, text, pos)
+				}
+				return text
 			}
 		}
 	}

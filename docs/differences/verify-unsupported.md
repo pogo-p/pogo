@@ -10,6 +10,7 @@ This happens with:
 - values kept across a `receive`. Invariants can't name what a waiting machine keeps;
 - recursive pure functions more than four calls deep;
 - `new M(...)`, which may be any machine of kind M, with any start argument;
+- `format`, which may give any text. A trace in which it gives another than a run does says `NOT REPLAYED`;
 - test params (any value of their type) and the order of `keys` and `values`.
 
 P has no invariants for `while`, so past the exact iterations pogo may know little more than what the loop's exit says.

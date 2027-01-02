@@ -600,6 +600,21 @@ test run [main=M]: assert Sees in { M };
 	})
 }
 
+// TestVerifyFormat: no trace refutes an assert on a text that format always gives, and one on another text is refuted.
+func TestVerifyFormat(t *testing.T) {
+	const src = `machine M { start state S { entry { var s: string; s = format("{0}-{1}", 1, "a"); assert s == "1-a"; } } }
+test run [main=M]: { M };
+Proof { prove default; }
+`
+	solver := vset("strategy=search", "explore=0")
+	runVariants(t, src, []variant{
+		{"holds in check", "", "", set([]string{"check", "-x"}), 0, "proven"},
+		{"explicit search", "", "", vset("strategy=search"), 1, "not verified, but model-checked"},
+		{"solver's search", "", "", solver, 1, `NOT REPLAYED, the trace may be wrong: format at `},
+		{"another text", "==", "!=", solver, 1, "replayed: the interpreter runs these steps"},
+	})
+}
+
 // TestVerifySizeofWorld: init conditions on sizeof that two nodes satisfy get no finite-world warning, though cvc5's
 // finite model finding can't decide them.
 func TestVerifySizeofWorld(t *testing.T) {

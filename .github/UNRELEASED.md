@@ -58,6 +58,8 @@ such as an install script, has none.
   `Parse Error: Symbol 'b.j.5' not declared as a variable`.
 - `pogo verify`: a spec that sees an event which its state has no handler for fails the proof, as it fails in `pogo check`. Such a program
   was called verified. Add `ignore` for the event, or an invariant that it can't come there.
+- `pogo verify`: an assert on a text that `format` gives, such as `format("{0}", 1) == "1"`, is no longer refuted with a `replayed` trace in
+  which it gives another text. The explicit search goes on past `format` instead of stopping there.
 
 ## Docs
 

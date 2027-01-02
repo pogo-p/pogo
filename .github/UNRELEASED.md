@@ -68,6 +68,8 @@ such as an install script, has none.
   which it gives another text. The explicit search goes on past `format` instead of stopping there.
 - `pogo check`: a spec that names an event twice, as in `observes eA, eA`, sees it once, as in P. It saw it twice, which could fail a correct
   program.
+- `pogo verify`: a test whose `main` takes an `int`, a tuple or the like as it starts fails the proof, as a test starts its `main` with null. Such a
+  program was called verified, while `pogo check` fails.
 
 ## Docs
 

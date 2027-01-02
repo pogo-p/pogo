@@ -559,7 +559,7 @@ func (prog *Program) Verify(ctx context.Context, o VerifyOptions) (_ *VerifyResu
 			return nil, err
 		}
 		_, open := measures(search) // of steps too, which the search doesn't look at
-		res.Exhausted = !proved && res.Search.Exhausted && len(res.Unproven) == 0 && !contradictory && len(open) == 0 &&
+		res.Exhausted = !proved && res.Search.Exhausted && len(res.Unproven) == 0 && !contradictory && len(open) == 0 && v.nullMains() == nil &&
 			!slices.ContainsFunc(res.Counterexamples, func(c Counterexample) bool { return c.Induction == "" })
 		res.dropHints()
 	}
@@ -1214,6 +1214,15 @@ func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 	if len(c.premises)+len(c.goals) > 0 {
 		add(everyStep, nil, func(*verifier) *query { return v.hypothesis(c) })
 	}
+	if c.dflt {
+		for _, t := range v.nullMains() {
+			add("test "+t.Name, nil, func(*verifier) *query {
+				q := &query{name: c.name + " test " + t.Name}
+				q.oblige(smtFalse, t.Main+" can start with null, as a test starts it (its start entry takes another type)", t.Pos, nil)
+				return q
+			})
+		}
+	}
 	taken := slices.DeleteFunc(slices.Clone(c.goals), func(inv *Invariant) bool { return !readsTaken(inv.Body) })
 	for _, m := range v.s.machines() {
 		for _, s := range m.States {
@@ -1241,6 +1250,16 @@ func (v *verifier) jobs(c vcmd, keep func(step string) bool) []job {
 		}
 		for _, h := range v.s.recvs.list[i].resumes() {
 			add(h.wait.String()+" on "+h.ev, &h, func(w *verifier) *query { return w.step(c, h, all, false) })
+		}
+	}
+	return out
+}
+
+// nullMains are the tests whose main's start entry takes what null isn't, such as an int: P fails as it starts one.
+func (v *verifier) nullMains() (out []*TestDecl) {
+	for _, t := range v.prog.Tests {
+		if a := v.s.entryArg(v.prog.MachineByID[t.Main].Start); a != nil && !nullable(a) {
+			out = append(out, t)
 		}
 	}
 	return out

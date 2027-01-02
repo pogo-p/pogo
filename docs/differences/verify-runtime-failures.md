@@ -14,4 +14,7 @@ send m, e;   // pogo must prove m isn't null
 kind, write `n is Node`: P rejects `n != null` there, and null isn't a `Node`. You need the lemma once: if one `prove`
 command whose goals all hold rules out a failure, that covers every command.
 
+A `test` starts its `main` with null. If that takes an `int` or a tuple, every run fails at its start, so the proof fails at the test. Give the
+test a `main` that takes nothing.
+
 Some of P's tutorials verify only through this gap: see [tutorial-verdicts](tutorial-verdicts.md).

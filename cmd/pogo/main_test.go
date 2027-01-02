@@ -637,6 +637,23 @@ Proof { prove hellos, configs; prove default using hellos, configs; }
 	})
 }
 
+// TestObservesTwice: a spec sees an event once, however often its observes names it.
+func TestObservesTwice(t *testing.T) {
+	const src = `event eSeen;
+spec Once observes eSeen, eSeen { var n: int; start state S { on eSeen do { n = n + 1; assert n == 1; } } }
+machine M { start state S { entry { announce eSeen; } } }
+init-condition Once.n == 0;
+test run [main=M]: assert Once in { M };
+Proof { prove default; }
+`
+	check := set([]string{"check", "-x"})
+	runVariants(t, src, []variant{
+		{"once", "", "", check, 0, "proven"},
+		{"once in verify's search", "", "", vset("strategy=search", "machines=1"), 1, "not verified, but model-checked"},
+		{"announced twice", "announce eSeen;", "announce eSeen; announce eSeen;", check, 1, "assertion failed"},
+	})
+}
+
 // TestVerifySizeofWorld: init conditions on sizeof that two nodes satisfy get no finite-world warning, though cvc5's
 // finite model finding can't decide them.
 func TestVerifySizeofWorld(t *testing.T) {

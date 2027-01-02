@@ -66,3 +66,20 @@ test run [main=M]: assert Sees, Other in { M };
 		})
 	}
 }
+
+// TestObservesTwice: P's observes is a set, so a spec sees an event once, however often it is named there.
+func TestObservesTwice(t *testing.T) {
+	t.Parallel()
+	for observes, does := range map[string]string{"eSeen": "announce eSeen;", "eSeen, halt, eSeen": "announce eSeen;", "eSeen, eSeen": "send this, eSeen;"} {
+		for _, want := range []string{"n == 1", "n == 2"} {
+			prog := program(t, `event eSeen;
+machine M { start state S { entry { `+does+` } ignore eSeen; } }
+spec Once observes `+observes+` { var n: int; start state S { on eSeen do { n = n + 1; assert `+want+`; } } }
+test run [main=M]: assert Once in { M };
+`)
+			if r := prog.Check(t.Context(), prog.Tests[0], p.Options{Exhaustive: true, Workers: 1, MaxSteps: 50}); (r.Bug != nil) != (want == "n == 2") {
+				t.Errorf("observes %s, %s: %+v", observes, want, r.Bug)
+			}
+		}
+	}
+}

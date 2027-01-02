@@ -66,6 +66,8 @@ such as an install script, has none.
   was called verified. Add `ignore` for the event, or an invariant that it can't come there.
 - `pogo verify`: an assert on a text that `format` gives, such as `format("{0}", 1) == "1"`, is no longer refuted with a `replayed` trace in
   which it gives another text. The explicit search goes on past `format` instead of stopping there.
+- `pogo check`: a spec that names an event twice, as in `observes eA, eA`, sees it once, as in P. It saw it twice, which could fail a correct
+  program.
 
 ## Docs
 

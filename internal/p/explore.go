@@ -158,8 +158,10 @@ func (r *run) monitor(d *MachineDecl) {
 	mon.bit = bitOf(len(r.monitors))
 	r.mark(d.part)
 	r.monitors = append(r.monitors, mon)
-	for _, e := range d.Observes {
-		r.observers[e] = append(r.observers[e], mon)
+	for i, e := range d.Observes {
+		if !slices.Contains(d.Observes[:i], e) { // P's observes is a set: an event named twice is seen once
+			r.observers[e] = append(r.observers[e], mon)
+		}
 	}
 }
 
